@@ -1,0 +1,77 @@
+import { db } from '../../infrastructure/database/connection.js';
+import {
+  history,
+  type NewProject,
+  type Project,
+} from '../../infrastructure/database/schema/index.js';
+import {
+  create,
+  findById,
+  findByPrefix,
+  listActive,
+} from '../../infrastructure/repositories/project.repository.js';
+import { NotFoundError, ValidationError } from '../../domain/errors.js';
+import type { ActorContext } from '../../domain/types.js';
+
+
+export async function getProjectById(id: string): Promise<Project> {
+  const project = await findById(id);
+
+  if (project === null) {
+    throw new NotFoundError(`Proyecto con id: ${id} no encontrado`);
+  }
+
+  return project;
+}
+
+export async function getProjectByPrefix(keyPrefix: string): Promise<Project> {
+ 
+const project = await findByPrefix(keyPrefix);
+
+  if (project === null) {
+    throw new NotFoundError(`Proyecto con prefijo: ${keyPrefix} no encontrado`);
+  }
+
+  return project;
+}
+
+export async function createzProject(
+  newProject: NewProject,
+  actor: ActorContext,
+): Promise<Project> {
+  return db.transaction(async (tx) => {//Agrupa todas las operaciones si una falla las cancela
+    const normalizedPrefix = newProject.keyPrefix.trim().toUpperCase();
+
+    const duplicated = await findByPrefix(normalizedPrefix, tx);
+    if (duplicated !== null) {
+      throw new ValidationError(
+        `Prefijo: ${normalizedPrefix}, duplicado en proyecto con id: ${duplicated.id}`,
+      );
+    }
+
+    const created = await create(
+      {
+        ...newProject,
+        keyPrefix: normalizedPrefix,
+      },
+      tx,
+    );
+
+    await tx.insert(history).values({
+      entityType: 'PROJECT',
+      entityId: created.id,
+      entityKey: created.keyPrefix,
+      actorType: actor.actorType,
+      clientSource: actor.clientSource,
+      modelName: actor.modelName ?? null,
+      action: 'CREATED',
+      summary: `Proyecto ${created.keyPrefix} (${created.name}) creado`,
+    });
+
+    return created;
+  });
+}
+
+export async function getActiveProjects(): Promise<Project[]> {
+  return listActive();
+}

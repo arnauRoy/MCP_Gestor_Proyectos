@@ -66,7 +66,7 @@ pool.on('error', (error) => {//escucha eventos de errores y despues los lanza co
  */
 export const db = drizzle(pool, { schema });//crea el objeto db, a partir de las connexiones y la interfaz drizle para consultas TS, ademas del esquema de tablas
 
-export type Database = typeof db;//Si todo funciona exporta la connexion y la interfaz de la bd
+export type Database = typeof db;//exporta la conexion y el tipo de dato
 
 /** Cierre ordenado del pool (SIGINT/SIGTERM o final de scripts). */
 export async function closeDb(): Promise<void> {
