@@ -1,0 +1,52 @@
+# --- Secretos y entorno local ---
+.env
+.env.*
+!.env.example
+
+# --- Dependencias ---
+node_modules/
+.npm/
+.pnpm-store/
+
+# --- Build / artefactos temporales ---
+dist/
+build/
+out/
+*.tsbuildinfo
+coverage/
+
+# --- Logs ---
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# --- Temporales varios ---
+tmp/
+temp/
+*.tmp
+.cache/
+
+# --- PostgreSQL local (solo si se usa bind mount en vez del volumen pgdata) ---
+pgdata/
+
+# --- drizzle-kit ---
+# IMPORTANTE: drizzle/*.sql y drizzle/meta/ SÍ se versionan en Git.
+# drizzle-kit los necesita para calcular las siguientes migraciones.
+drizzle/tmp/
+
+# --- Backups de PostgreSQL (pg_dump) ---
+backups/
+*.dump
+*.sql.gz
+
+# --- Editores / SO ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*~

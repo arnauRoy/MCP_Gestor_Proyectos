@@ -1,0 +1,74 @@
+Bloque 1: Identidad y ciclo de vida del contenedor
+YAML
+
+name: devhub
+
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: devhub-postgres
+    restart: unless-stopped
+
+    name: devhub: Define el prefijo de proyecto en Docker. Gracias a esto, tus redes y volúmenes se llamarán devhub_default y devhub_pgdata, evitando colisiones con otros proyectos que tengas en tu ordenador.
+
+    services: db:: Declara el único servicio de este archivo (lo llamas db para referirte a él en comandos como docker compose logs db).
+
+    image: postgres:17-alpine: Descarga PostgreSQL 17 compilado sobre Alpine Linux, una distribución minimalista (~80 MB frente a los >400 MB de la imagen estándar) que arranca más rápido y tiene menos superficie de ataque.
+
+    container_name: devhub-postgres: Le da un nombre fijo y predecible al contenedor para poder inspeccionarlo directamente con docker inspect devhub-postgres.
+
+    restart: unless-stopped: Si reinicias tu Arch Linux o si PostgreSQL sufre un fallo inesperado, Docker lo vuelve a arrancar automáticamente, salvo que tú lo hayas detenido explícitamente con docker compose stop.
+
+Bloque 2: Variables de entorno, seguridad y zona horaria
+YAML
+
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?falta POSTGRES_USER (revisa tu .env)}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?falta POSTGRES_PASSWORD (revisa tu .env)}
+      POSTGRES_DB: ${POSTGRES_DB:?falta POSTGRES_DB (revisa tu .env)}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+      TZ: UTC
+      PGTZ: UTC
+
+    ${VARIABLE:?mensaje}: Lee los valores desde tu archivo .env. El modificador :? es una salvaguarda: si olvidaste crear .env o dejaste una variable vacía, Docker Compose aborta inmediatamente con ese mensaje en lugar de crear una base de datos corrupta o sin contraseña.
+
+    POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256": Obliga a PostgreSQL a cifrar las contraseñas de conexión TCP con SCRAM-SHA-256 (el estándar criptográfico moderno y seguro), descartando métodos antiguos como md5.
+
+    TZ: UTC y PGTZ: UTC: Fija tanto el reloj del sistema operativo del contenedor como el de PostgreSQL en horario universal UTC. Como tus tablas usan timestamptz, almacenar todo en UTC evita desfases de horas cuando cambie el horario de verano/invierno o si distintos agentes IA se conectan desde diferentes zonas horarias.
+
+Bloque 3: Red y almacenamiento persistente
+YAML
+
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+    "127.0.0.1:${POSTGRES_PORT:-5432}:5432": Es el ajuste de seguridad más importante. El prefijo 127.0.0.1: ata el puerto exclusivamente a la interfaz loopback local de tu máquina. Nadie conectado a tu misma red Wi-Fi o LAN puede ver ni intentar conectarse a tu PostgreSQL; solo tu propio ordenador (donde correrá tu servidor MCP en Node.js). El :-5432 significa que si no defines POSTGRES_PORT en .env, usará el puerto 5432 por defecto.
+
+    pgdata:/var/lib/postgresql/data: Conecta la carpeta interna donde PostgreSQL guarda todas tus tablas e índices (/var/lib/postgresql/data) con un volumen gestionado por Docker (pgdata, declarado al final del archivo). Gracias a esto, los contenedores son desechables (puedes borrar y recrear el contenedor con docker compose down), pero tus datos siguen intactos en el volumen.
+
+Bloque 4: Vigilancia de salud (healthcheck)
+YAML
+
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -h 127.0.0.1 -p 5432 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+Que un contenedor esté en estado running no significa que PostgreSQL ya haya terminado de arrancar y acepte consultas SQL. Este bloque resuelve eso:
+
+    pg_isready ...: Ejecuta cada 5s (interval) la herramienta oficial de diagnóstico de PostgreSQL dentro del contenedor para comprobar que el motor responde en el puerto 5432 con tu usuario y base de datos.
+
+    Por qué lleva doble dólar ($${POSTGRES_USER}): Cuando Docker Compose lee este archivo, sustituye cualquier ${VAR} usando tu .env local. Al escribir $$, Compose lo convierte en un solo $ literal para que sea el shell interno del contenedor quien lea su propia variable de entorno en tiempo de ejecución.
+
+    start_period: 10s y retries: 10: Le da 10 segundos de cortesía al arrancar por primera vez (cuando crea la base de datos inicial) antes de empezar a contar fallos; si falla 10 veces seguidas, marca el contenedor como unhealthy.
+
+¿Quieres que revisemos ahora el siguiente archivo de configuración (por ejemplo .env.example, package.json o src/infrastructure/database/) para que tengas claro cómo se conecta TypeScript a este contenedor?

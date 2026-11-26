@@ -1,0 +1,149 @@
+Projects:
+    "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL: Es la clave primaria interna. Usa uuid (un identificador universal único de 128 bits, tipo 550e8400-e29b-41d4-a716-446655440000) en lugar de un número autoincremental (1, 2, 3). DEFAULT gen_random_uuid() hace que PostgreSQL 17 genere este UUID automáticamente en cada INSERT sin que tengas que calcularlo en TypeScript.
+
+    "key_prefix" varchar(8) NOT NULL: Es el código corto del proyecto (hasta 8 caracteres, como "MCP", "WEB" o "APP"). Sirve como prefijo para construir las claves legibles de las tareas (MCP-1, MCP-2...).
+
+    "name" varchar(200) NOT NULL: El título humano del proyecto (obligatorio, hasta 200 caracteres).
+
+    "description" text: Explicación detallada del proyecto. Como no lleva NOT NULL, es opcional (NULL por defecto) y usa text para no limitar su longitud.
+
+    "status" "project_status" DEFAULT 'ACTIVE' NOT NULL: Usa el tipo ENUM personalizado que creaste justo antes ('ACTIVE', 'PAUSED' o 'ARCHIVED'). Si al crear un proyecto no indicas estado, arranca automáticamente como 'ACTIVE'.
+
+    2. Auditoría temporal, borrado lógico y concurrencia
+
+    "created_at" y "updated_at" timestamptz DEFAULT now() NOT NULL: Guardan cuándo se creó y cuándo se modificó por última vez. El tipo timestamptz (timestamp with time zone) almacena el instante exacto en UTC (configurado previamente en tu Docker), evitando problemas con cambios de hora.
+
+    "deleted_at" timestamptz: Implementa el borrado lógico (soft delete). Mientras valga NULL, el proyecto está activo y visible. Cuando borras un proyecto desde la app, en lugar de destruirlo con DELETE, se guarda aquí la fecha y hora de borrado, permitiendo restaurarlo después (restore_project) o mantener intacto su historial.
+
+    "version" integer DEFAULT 1 NOT NULL: Implementa el bloqueo optimista (optimistic locking). Cada vez que se edita el proyecto, este número sube en 1 (1 -> 2 -> 3). Si dos agentes IA leen la versión 1 al mismo tiempo, el primero que guarde la pasa a 2, y el segundo fallará al intentar actualizar WHERE version = 1, evitando sobrescribir cambios sin darse cuenta.
+
+    3. Restricción de unicidad e índice parcial
+
+    CONSTRAINT "projects_key_prefix_unique" UNIQUE("key_prefix"): Garantiza a nivel de motor de base de datos que jamás puedan existir dos proyectos con el mismo prefijo (por ejemplo, dos proyectos "MCP"), evitando colisiones en los códigos de tarea.
+
+    CREATE INDEX "projects_active_status_idx" ON "projects" ("status") WHERE "deleted_at" IS NULL;: Crea un índice parcial. En lugar de indexar todos los proyectos de la historia, PostgreSQL solo mete en el índice los proyectos que no están borrados (WHERE "deleted_at" IS NULL). Esto hace que el índice ocupe menos memoria y que las consultas habituales (list_projects filtrando por ACTIVE) sean mucho más rápidas.
+
+Tasks:
+    "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL: Clave primaria interna (UUID).
+
+    "project_id" uuid NOT NULL: Apunta al proyecto al que pertenece la tarea.
+
+    "task_number" integer NOT NULL y "short_key" varchar(32) NOT NULL: Como los modelos de IA son propensos a equivocarse copiando UUIDs largos, cada tarea tiene un contador secuencial propio dentro de su proyecto (1, 2, 3...) y una clave corta legible ("MCP-12").
+
+    CONSTRAINT "tasks_short_key_unique" UNIQUE("short_key"): Garantiza que "MCP-12" no exista dos veces en toda la tabla.
+
+    2. Datos de gestión y relevo entre agentes IA
+
+    "title" varchar(300) NOT NULL y "description" text: El título breve obligatorio y la explicación extensa opcional.
+
+    "status" "task_status" DEFAULT 'BACKLOG' NOT NULL y "priority" "priority" DEFAULT 'MEDIUM' NOT NULL: Usan tus ENUM estrictos. Si no se especifican al crear la tarea, nace en 'BACKLOG' con prioridad 'MEDIUM'.
+
+    "handoff_note" text: Campo clave de tu arquitectura. Es un bloc de notas vivo donde una IA deja el contexto técnico exacto (qué archivos tocó, qué quedó pendiente o qué error encontró) para que la siguiente sesión o modelo continúe sin perder el hilo.
+
+    "assigned_to" varchar(100) y "source" varchar(50) NOT NULL: Quién tiene asignada la tarea y desde qué cliente se creó (claude-desktop, opencode, manual, etc.).
+
+    "estimated_hours" numeric(6,2): Número decimal exacto (hasta 9999.99 horas) sin errores de redondeo de coma flotante.
+
+    "due_date" timestamptz y "completed_at" timestamptz: Fecha límite y marca temporal exacta de cuándo pasó a 'DONE'.
+
+    "version", "created_at", "updated_at", "deleted_at": Igual que en projects, gestionan el bloqueo optimista (version), las fechas en UTC y el borrado lógico (deleted_at).
+
+    3. Búsqueda Full-Text automática (search_vector)
+    SQL
+
+    "search_vector" tsvector
+        GENERATED ALWAYS AS (
+        to_tsvector('spanish',
+            coalesce(title,'') || ' ' || coalesce(description,''))
+        ) STORED
+
+    GENERATED ALWAYS AS (...) STORED: Es una columna calculada y guardada físicamente en disco por PostgreSQL. Tú nunca haces INSERT ni UPDATE sobre ella; cada vez que creas o editas una tarea, PostgreSQL la recalcula automáticamente.
+
+    coalesce(title,'') || ' ' || coalesce(description,''): Une el título y la descripción. coalesce convierte NULL en cadena vacía '' porque en SQL concatenar cualquier texto con NULL devolvería NULL y arruinaría la búsqueda.
+
+    to_tsvector('spanish', ...): Convierte el texto en lexemas (raíces gramaticales en español). Así, si buscas "migración" o "migraciones", PostgreSQL encuentra ambas variantes al instante sin usar lentos LIKE '%...%'.
+
+4. Clave foránea e índices de rendimiento
+
+    FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE RESTRICT ON UPDATE CASCADE: Vincula la tarea con su proyecto. ON DELETE RESTRICT actúa como cinturón de seguridad: si alguien intentara borrar físicamente un proyecto con DELETE FROM projects, PostgreSQL lo bloquea mientras tenga tareas hijas.
+
+    CREATE UNIQUE INDEX "tasks_project_task_number_uq" ON "tasks" ("project_id","task_number"): Impide que existan dos tareas con el mismo número dentro del mismo proyecto. Si dos IAs intentan crear la tarea nº 13 a la vez, la segunda rebota por esta regla y tu código reintenta con el 14, evitando duplicados sin bloquear toda la tabla.
+
+    CREATE INDEX "tasks_search_vector_idx" ON "tasks" USING gin ("search_vector"): Índice invertido (GIN, Generalized Inverted Index) específico para búsqueda de texto completo; hace que search_tasks responda en milisegundos incluso con miles de tareas.
+
+    CREATE INDEX "tasks_project_status_priority_idx" ON "tasks" ("project_id","status","priority"): Índice compuesto pensado para la consulta más frecuente (list_tasks): filtrar las tareas de un proyecto concreto por estado y ordenarlas por prioridad.
+
+    CREATE INDEX "tasks_status_due_date_idx" ON "tasks" ("status","due_date") WHERE "deleted_at" IS NULL: Índice parcial que acelera la consulta de tareas activas próximas a vencer ignorando las borradas.
+
+Comments:
+    "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL: Identificador único interno del comentario generado automáticamente por PostgreSQL.
+
+    "task_id" uuid NOT NULL: Vincula el comentario con la tarea a la que pertenece (NOT NULL porque no puede existir un comentario suelto sin tarea).
+
+    "author" varchar(100) NOT NULL: Nombre de quien escribe el comentario (tanto tú como un agente IA, por ejemplo "arrora", "claude-desktop" o "@reviewer").
+
+    "body" text NOT NULL: El contenido del comentario en texto o Markdown, sin límite de longitud.
+
+    "created_at", "updated_at", "deleted_at": Igual que en las tablas anteriores, registran en UTC cuándo se creó/editó y permiten ocultarlo mediante borrado lógico (deleted_at) sin destruir el historial.
+
+    Por qué NO tiene columna version: A diferencia de las tareas (donde dos agentes pueden editar el estado o la descripción a la vez y pisarse), los comentarios son mensajes individuales dentro de un hilo cronológico, así que no necesitan bloqueo optimista.
+
+    2. Clave foránea (ON DELETE CASCADE)
+    SQL
+
+    ALTER TABLE "comments" ADD CONSTRAINT "comments_task_id_tasks_id_fk"
+    FOREIGN KEY ("task_id") REFERENCES "tasks"("id")
+    ON DELETE CASCADE ON UPDATE CASCADE;
+
+    Fíjate en el contraste con la tabla tasks:
+
+        En tasks pusiste ON DELETE RESTRICT para proteger las tareas frente a un borrado accidental del proyecto.
+
+        Aquí pones ON DELETE CASCADE porque un comentario es una entidad dependiente: si algún día haces una limpieza física real de una tarea (DELETE FROM tasks), PostgreSQL borra automáticamente todos sus comentarios en cascada para que no queden filas huérfanas apuntando a una tarea inexistente.
+
+    3. Índice compuesto (comments_task_created_idx)
+    SQL
+
+    CREATE INDEX "comments_task_created_idx"
+    ON "comments" ("task_id","created_at");
+
+    Es un índice B-Tree de dos columnas ordenado primero por task_id y luego por created_at.
+
+    Cuando un agente llama a la herramienta get_task("MCP-12"), la consulta SQL busca todos los comentarios de esa tarea ordenados del más antiguo al más reciente (WHERE task_id = $1 ORDER BY created_at ASC). Gracias a este índice compuesto, PostgreSQL encuentra el bloque exacto de esa tarea y ya los tiene ordenados por fecha en el propio índice, ahorrándose tener que ordenarlos en memoria (Sort) cada vez que alguien consulta la tarea.
+
+history:
+    1. Referencia polimórfica (apunta a cualquier tabla)
+
+    "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL: Identificador único del evento de auditoría.
+
+    "entity_type" varchar(32) NOT NULL, "entity_id" uuid NOT NULL y "entity_key" varchar(32): En lugar de tener una clave foránea fija (task_id), usa una referencia genérica en dos partes (entity_type = 'TASK' + entity_id = el UUID de esa tarea). Esto permite guardar en una sola tabla cronológica los cambios de proyectos, tareas y comentarios.
+
+        Por qué no hay FOREIGN KEY aquí: En SQL una clave foránea solo puede apuntar a una tabla concreta, no a "esta tabla o aquella según otra columna". Además, si algún día purgas una entidad, el registro de auditoría sobrevive intacto.
+
+        entity_key: Guarda el código legible ("MCP-12") para que si un LLM consulta el historial reciente, entienda a qué tarea se refiere sin tener que cruzar UUIDs.
+
+    2. Identidad del autor (trazabilidad de humanos e IAs)
+
+    "actor_type" "actor_type" NOT NULL: Usa el ENUM que restringe el origen a 'USER' (tú), 'AI_AGENT' (un modelo de IA) o 'SYSTEM' (procesos automáticos).
+
+    "client_source" varchar(50) NOT NULL: Registra desde qué aplicación entró la petición (por ejemplo, "opencode", "claude-desktop" o "cursor").
+
+    "model_name" varchar(100): Guarda qué modelo concreto ejecutó la acción (por ejemplo "gemini-2.5-flash" o "claude-sonnet"), permitiendo auditar qué agente tomó cada decisión.
+
+    3. Qué ocurrió exactamente (action, summary y diff_json)
+
+    "action" varchar(32) NOT NULL: El verbo de la operación ('CREATED', 'UPDATED', 'DELETED', 'RESTORED'). Se deja como varchar en lugar de ENUM para que en futuras fases puedas añadir nuevas acciones sin tener que alterar la estructura de la tabla.
+
+    "summary" text: Una frase legible para humanos e IAs (por ejemplo: "Pasó de IN_PROGRESS a BLOCKED").
+
+    "diff_json" jsonb: Guarda el cambio estructurado exacto con el valor anterior y el nuevo (por ejemplo: {"status": ["IN_PROGRESS", "BLOCKED"]}).
+
+        Por qué jsonb y no json o text: jsonb (JSON Binary) almacena el objeto ya parseado en formato binario dentro de PostgreSQL. Ocupa menos espacio, valida que el JSON sea sintácticamente correcto al insertar y permite hacer consultas SQL directas sobre sus claves (como buscar todos los eventos donde cambió el campo status).
+
+    4. Inmutabilidad e índices
+
+    Solo "created_at" (sin "updated_at" ni "deleted_at"): Un log de auditoría nunca se edita ni se borra; solo admite inserciones (INSERT — patrón append-only). Si algo se deshace, se registra una nueva fila con action = 'RESTORED'.
+
+    CREATE INDEX "history_entity_idx" ON "history" ("entity_type","entity_id"): Acelera la consulta de toda la línea temporal de una tarea concreta (get_task mostrando su historial).
+
+    CREATE INDEX "history_created_at_idx" ON "history" ("created_at"): Acelera las consultas cronológicas globales (por ejemplo, "¿qué han hecho los agentes en las últimas 24 horas?").

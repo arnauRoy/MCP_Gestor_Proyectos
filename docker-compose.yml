@@ -1,0 +1,56 @@
+# docker-compose.yml — Fase 1A / Paso 1: solo PostgreSQL 17
+#
+# Arquitectura (docs/plan_proyecto_devHub.md §3.2):
+#   - PostgreSQL SÍ en Docker, escuchando SOLO en el loopback del host.
+#   - El servidor MCP se ejecutará nativo en Node.js (STDIO) y se conectará
+#     a 127.0.0.1:5432. Nunca se mete la app en este contenedor.
+#
+# Las credenciales NO se escriben aquí: se leen del archivo .env
+# (ver .env.example). Comandos habituales:
+#   docker compose up -d db          # levantar
+#   docker compose logs -f db        # ver logs
+#   docker compose down              # parar (conserva datos)
+#   docker compose down -v           # parar y BORRAR el volumen (destructivo)
+
+name: devhub
+
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: devhub-postgres
+    restart: unless-stopped
+
+    environment:
+      # ":?mensaje" aborta con ese mensaje si la variable falta o viene vacía.
+      POSTGRES_USER: ${POSTGRES_USER:?falta POSTGRES_USER (revisa tu .env)}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?falta POSTGRES_PASSWORD (revisa tu .env)}
+      POSTGRES_DB: ${POSTGRES_DB:?falta POSTGRES_DB (revisa tu .env)}
+      # Refuerza el método de autenticación por TCP con hash SCRAM-SHA-256.
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+      # Todo en UTC: las fechas del dominio son TIMESTAMPTZ.
+      TZ: UTC
+      PGTZ: UTC
+
+    ports:
+      # Prefijo 127.0.0.1 obligatorio: el puerto NO se publica en la red externa.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+
+    volumes:
+      # Volumen nombrado y persistente para el directorio de datos.
+      # Nombre real del volumen en Docker: devhub_pgdata
+      - pgdata:/var/lib/postgresql/data
+
+    healthcheck:
+      # $$ escapa el $ para que lo expanda el shell DENTRO del contenedor.
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -h 127.0.0.1 -p 5432 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  pgdata:
