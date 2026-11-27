@@ -2,7 +2,9 @@
 // Se declaran como pgEnum para que drizzle-kit genere CREATE TYPE ... AS ENUM (...)
 // y para obtener unión de literales tipada en TypeScript al inferir el esquema.
 import { pgEnum } from 'drizzle-orm/pg-core';
+import { ACTOR_TYPES } from '../../../domain/types.js';
 
+export const actorTypeEnum = pgEnum('actor_type', ACTOR_TYPES);
 export const projectStatusEnum = pgEnum('project_status', [
   'ACTIVE',
   'PAUSED',
@@ -26,7 +28,6 @@ export const priorityEnum = pgEnum('priority', [
   'URGENT',
 ]);
 
-export const actorTypeEnum = pgEnum('actor_type', ['USER', 'AI_AGENT', 'SYSTEM']);
 
 export type ProjectStatus = (typeof projectStatusEnum.enumValues)[number];
 export type TaskStatus = (typeof taskStatusEnum.enumValues)[number];

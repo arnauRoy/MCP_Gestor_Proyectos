@@ -1,9 +1,9 @@
 import { and,desc, eq} from 'drizzle-orm';//Para el filtrado de consultas
-import { db, type Database } from '../database/connection.js';
+import { db} from '../database/connection.js';
 import { history,type HistoryEntry, type NewHistoryEntry} from '../database/schema/index.js';
-export type DbExecutor=Pick<Database,'select' | 'insert'>;
+import { type DbExecutor } from './types.js';
 
-export async function createHistory(newHistoryEntry:NewHistoryEntry, executor:DbExecutor=db):Promise<HistoryEntry> {
+export async function createHistoryRepo(newHistoryEntry:NewHistoryEntry, executor:DbExecutor=db):Promise<HistoryEntry> {
     const [newHistory]= await executor
     .insert(history)
     .values(newHistoryEntry)

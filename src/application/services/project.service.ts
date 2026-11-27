@@ -6,18 +6,18 @@ import {
 } from '../../infrastructure/database/schema/index.js';
 import {
   createProjectRepo,
-  findById,
-  findByPrefix,
-  listActive,
+  findProjectById,
+  findProjectByPrefix,
+  listActiveProjects,
 } from '../../infrastructure/repositories/project.repository.js';
 import { NotFoundError, ValidationError } from '../../domain/errors.js';
 import type { ActorContext } from '../../domain/types.js';
 
-import {createHistory} from '../../infrastructure/repositories/history.repository.js'
+import {createHistoryRepo} from '../../infrastructure/repositories/history.repository.js'
 
 
 export async function getProjectById(id: string): Promise<Project> {
-  const project = await findById(id);
+  const project = await findProjectById(id);
 
   if (project === null) {
     throw new NotFoundError(`Proyecto con id: ${id} no encontrado`);
@@ -28,7 +28,7 @@ export async function getProjectById(id: string): Promise<Project> {
 
 export async function getProjectByPrefix(keyPrefix: string): Promise<Project> {
  
-const project = await findByPrefix(keyPrefix);
+const project = await findProjectByPrefix(keyPrefix);
 
   if (project === null) {
     throw new NotFoundError(`Proyecto con prefijo: ${keyPrefix} no encontrado`);
@@ -44,7 +44,7 @@ export async function createProject(
   return db.transaction(async (tx) => {//Agrupa todas las operaciones si una falla las cancela
     const normalizedPrefix = newProject.keyPrefix.trim().toUpperCase();
 
-    const duplicated = await findByPrefix(normalizedPrefix, tx);
+    const duplicated = await findProjectByPrefix(normalizedPrefix, tx);
     if (duplicated !== null) {
       throw new ValidationError(
         `Prefijo: ${normalizedPrefix}, duplicado en proyecto con id: ${duplicated.id}`,
@@ -58,6 +58,7 @@ export async function createProject(
       },
       tx,
     );
+    
     const newHistory: NewHistoryEntry={
       entityType: 'PROJECT',
       entityId: created.id,
@@ -69,7 +70,7 @@ export async function createProject(
       summary: `Proyecto ${created.keyPrefix} (${created.name}) creado`,
     };
 
-    await createHistory(newHistory,tx)
+    await createHistoryRepo(newHistory,tx)
     
 
     return created;
@@ -77,5 +78,5 @@ export async function createProject(
 }
 
 export async function getActiveProjects(): Promise<Project[]> {
-  return listActive();
+  return listActiveProjects();
 }

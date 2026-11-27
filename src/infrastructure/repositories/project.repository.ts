@@ -1,12 +1,11 @@
 import { and,asc, eq, isNull } from 'drizzle-orm';//Para el filtrado de consultas
-import { db, type Database } from '../database/connection.js';
+import { db,} from '../database/connection.js';
 import { projects, type NewProject, type Project } from '../database/schema/index.js';
-
+import { type DbExecutor } from './types.js';
 // Permite pasar tanto `db` como una transacción `tx`
 //Transacciones nos permiten hacer rollback si no se ejecuta toda la consulta
-export type DbExecutor = Pick<Database, 'select' | 'insert' | 'update'>;//limita las operaciones que puede usar
 
-export async function findById(id:string,executor:DbExecutor=db):Promise<Project | null>{
+export async function findProjectById(id:string,executor:DbExecutor=db):Promise<Project | null>{
 
     const [project]:Project[] = await executor//desestructuracion guardamos el primer y unico resultado
     .select()
@@ -20,7 +19,7 @@ export async function findById(id:string,executor:DbExecutor=db):Promise<Project
     return project ?? null; //si project es nulo o undefined devuelve null
 }   
 
-export async function findByPrefix(KeyPrefix:string,executor:DbExecutor=db):Promise<Project |null>{
+export async function findProjectByPrefix(KeyPrefix:string,executor:DbExecutor=db):Promise<Project |null>{
 
     const prefixNormalized=KeyPrefix.toUpperCase().trim();
 
@@ -35,7 +34,7 @@ export async function findByPrefix(KeyPrefix:string,executor:DbExecutor=db):Prom
     return project ?? null;
 }
 
-export async function listActive(executor: DbExecutor = db): Promise<Project[]>{
+export async function listActiveProjects(executor: DbExecutor = db): Promise<Project[]>{
 
     const projectsResult:Project[] =await executor
     .select()
