@@ -50,7 +50,7 @@ export async function listActive(executor: DbExecutor = db): Promise<Project[]>{
     return projectsResult;
 }
 
-export async function create(
+export async function createProjectRepo(
   newProject: NewProject,
   executor: DbExecutor = db
 ): Promise<Project> {

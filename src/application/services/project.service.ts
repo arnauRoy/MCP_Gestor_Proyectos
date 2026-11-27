@@ -1,17 +1,19 @@
 import { db } from '../../infrastructure/database/connection.js';
 import {
-  history,
+  type NewHistoryEntry,
   type NewProject,
   type Project,
 } from '../../infrastructure/database/schema/index.js';
 import {
-  create,
+  createProjectRepo,
   findById,
   findByPrefix,
   listActive,
 } from '../../infrastructure/repositories/project.repository.js';
 import { NotFoundError, ValidationError } from '../../domain/errors.js';
 import type { ActorContext } from '../../domain/types.js';
+
+import {createHistory} from '../../infrastructure/repositories/history.repository.js'
 
 
 export async function getProjectById(id: string): Promise<Project> {
@@ -35,7 +37,7 @@ const project = await findByPrefix(keyPrefix);
   return project;
 }
 
-export async function createzProject(
+export async function createProject(
   newProject: NewProject,
   actor: ActorContext,
 ): Promise<Project> {
@@ -49,15 +51,14 @@ export async function createzProject(
       );
     }
 
-    const created = await create(
+    const created = await createProjectRepo(
       {
         ...newProject,
         keyPrefix: normalizedPrefix,
       },
       tx,
     );
-
-    await tx.insert(history).values({
+    const newHistory: NewHistoryEntry={
       entityType: 'PROJECT',
       entityId: created.id,
       entityKey: created.keyPrefix,
@@ -66,7 +67,10 @@ export async function createzProject(
       modelName: actor.modelName ?? null,
       action: 'CREATED',
       summary: `Proyecto ${created.keyPrefix} (${created.name}) creado`,
-    });
+    };
+
+    await createHistory(newHistory,tx)
+    
 
     return created;
   });

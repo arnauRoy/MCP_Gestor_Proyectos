@@ -3,7 +3,7 @@ import { db, type Database } from '../database/connection.js';
 import { history,type HistoryEntry, type NewHistoryEntry} from '../database/schema/index.js';
 export type DbExecutor=Pick<Database,'select' | 'insert'>;
 
-export async function create(newHistoryEntry:NewHistoryEntry, executor:DbExecutor=db):Promise<HistoryEntry> {
+export async function createHistory(newHistoryEntry:NewHistoryEntry, executor:DbExecutor=db):Promise<HistoryEntry> {
     const [newHistory]= await executor
     .insert(history)
     .values(newHistoryEntry)
