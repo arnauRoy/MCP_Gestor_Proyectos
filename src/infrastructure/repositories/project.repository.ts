@@ -1,13 +1,20 @@
-import { and,asc, eq, isNull } from 'drizzle-orm';//Para el filtrado de consultas
+import { and,asc, eq, isNull, sql } from 'drizzle-orm';//Para el filtrado de consultas
 import { db,} from '../database/connection.js';
 import { projects, type NewProject, type Project } from '../database/schema/index.js';
 import { type DbExecutor } from './types.js';
 // Permite pasar tanto `db` como una transacción `tx`
 //Transacciones nos permiten hacer rollback si no se ejecuta toda la consulta
 
+// `keyPrefix` se excluye a propósito: los `short_key` de las tareas ya generados
+// (ej. MCP-1) lo incluyen, así que cambiarlo los dejaría inconsistentes.
 export type ProjectUpdateChanges = Partial<
   Omit<NewProject, 'id' | 'keyPrefix' |'createdAt' | 'version' | 'updatedAt'| 'deletedAt'>
 >;//Restringe los campos que pueden ser modificados en el update
+
+export type CreateProjectInput = Omit<
+  NewProject,
+  'id' | 'version' | 'createdAt' | 'updatedAt' | 'deletedAt'
+>;
 
 export async function findProjectById(id:string,executor:DbExecutor=db):Promise<Project | null>{
 
@@ -40,7 +47,7 @@ export async function findProjectByPrefix(KeyPrefix:string,executor:DbExecutor=d
 
 export async function listActiveProjects(executor: DbExecutor = db): Promise<Project[]>{
 
-    const projectsResult:Project[] =await executor
+    const projectsResult =await executor
     .select()
     .from(projects)
     .where(
@@ -57,7 +64,7 @@ export async function createProjectRepo(
   newProject: NewProject,
   executor: DbExecutor = db
 ): Promise<Project> {
-  const [project]: Project[] = await executor
+  const [project] = await executor
     .insert(projects)
     .values(newProject)
     .returning();
@@ -67,4 +74,55 @@ export async function createProjectRepo(
     }
 
   return project;
+}
+
+export async function updateWithOptimisticLock(
+  id: string,
+  expectedVersion: number,
+  changes: ProjectUpdateChanges,
+  executor: DbExecutor = db,
+): Promise<Project | null> {
+  const [updated] = await executor
+    .update(projects)
+    .set({
+      ...changes,
+      version: sql`${projects.version} + 1`,//incremento directamente en la bd
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(projects.id, id),
+        eq(projects.version, expectedVersion),
+        isNull(projects.deletedAt),
+      ),
+    )
+    .returning();
+
+  return updated ?? null;//null si la versión no coincide o el proyecto está borrado
+}
+
+export async function softDeleteWithOptimisticLock(
+  id: string,
+  expectedVersion: number,
+  executor: DbExecutor = db,
+): Promise<Project | null> {
+  const now = new Date();
+
+  const [deleted] = await executor
+    .update(projects)
+    .set({
+      deletedAt: now,
+      updatedAt: now,
+      version: sql`${projects.version} + 1`,
+    })
+    .where(
+      and(
+        eq(projects.id, id),
+        eq(projects.version, expectedVersion),
+        isNull(projects.deletedAt),
+      ),
+    )
+    .returning();
+
+  return deleted ?? null;//null si la versión no coincide o ya estaba borrado
 }
