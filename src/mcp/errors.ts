@@ -41,3 +41,20 @@ export function toToolError(error: unknown): CallToolResult {
     ],
   };
 }
+
+/**
+ * Envuelve el handler de una tool MCP para estandarizar salida y errores.
+ */
+export async function runTool(
+  fn: () => Promise<string>,
+): Promise<CallToolResult> {
+  try {
+    const text = await fn();
+
+    return {
+      content: [{ type: 'text', text }],
+    };
+  } catch (error) {
+    return toToolError(error);
+  }
+}

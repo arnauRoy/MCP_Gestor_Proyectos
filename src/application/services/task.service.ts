@@ -167,6 +167,7 @@ export async function updateTask(id:string,expectedVersion:number,changes:TaskUp
   if (changes.title !== undefined && changes.title.trim().length === 0) {
     throw new ValidationError('El título de la tarea no puede estar vacío');
   }
+  
   return db.transaction(async(tx)=>{
     
     const updatedTask= await updateWithOptimisticLock(id,expectedVersion,changes,tx);

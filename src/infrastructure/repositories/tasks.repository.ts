@@ -3,10 +3,12 @@ import { and,max,sql, eq, isNull } from 'drizzle-orm';//Para el filtrado de cons
 import { tasks, type NewTask, type Task } from '../database/schema/tasks.js';
 import { type DbExecutor } from './types.js';
 
-export type TaskUpdateChanges = Partial<
+export type EditableTaskFields = Partial<
   Omit<NewTask, 'id' | 'projectId' | 'taskNumber' | 'shortKey' | 'createdAt' | 'version' | 'updatedAt'| 'deletedAt'>
 >;//Restringe los campos que pueden ser modificados en el update
-
+export type TaskUpdateChanges = {
+  [K in keyof EditableTaskFields]?: EditableTaskFields[K] | undefined;
+}
 export async function findTaskById(id:string,executor:DbExecutor=db):Promise<Task |null> {
 
     const [task] = await executor
