@@ -1,6 +1,9 @@
-export const ACTOR_TYPES = ['USER', 'AI_AGENT', 'SYSTEM'] as const;
+import type { ActorType } from './enums.js';
 
-export type ActorType = (typeof ACTOR_TYPES)[number];
+// Se reexportan para no romper los imports existentes que esperaban
+// `ACTOR_TYPES`/`ActorType` en este módulo (p. ej. `schema/enums.ts`).
+export { ACTOR_TYPES } from './enums.js';
+export type { ActorType } from './enums.js';
 
 export type ActorContext = {
   actorType: ActorType;

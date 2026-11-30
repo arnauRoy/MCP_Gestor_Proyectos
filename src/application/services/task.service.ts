@@ -18,6 +18,7 @@ import { createHistoryRepo } from '../../infrastructure/repositories/history.rep
 import { NotFoundError, ValidationError, VersionConflictError } from '../../domain/errors.js';
 import type { ActorContext } from '../../domain/types.js';
 import { isUniqueViolation } from '../../infrastructure/database/errors.js';
+import type { DbExecutor } from '../../infrastructure/repositories/types.js';
 
 /**
  * Entrada pública para crear una tarea.
@@ -47,7 +48,7 @@ export type CreateTaskInput = Omit<
   | 'deletedAt'
 > & {
   projectId: string;//obliga a que tenga un project id
-  source?: string;//opcional
+  source?: string |undefined;//opcional
 };
 
 /**
@@ -124,6 +125,8 @@ export async function createTask(
       const created = await createTaskRepo(
         {
           ...input,
+          // Persistimos el título ya normalizado (trim), no el original.
+          title,
           projectId: project.id,
           taskNumber,
           shortKey,
@@ -162,22 +165,45 @@ export async function createTask(
 }
 
 
-export async function updateTask(id:string,expectedVersion:number,changes:TaskUpdateChanges, actor:ActorContext):Promise<Task> {
+export async function updateTask(idOrKey:string,expectedVersion:number,changes:TaskUpdateChanges, actor:ActorContext):Promise<Task> {
 
-  if (changes.title !== undefined && changes.title.trim().length === 0) {
-    throw new ValidationError('El título de la tarea no puede estar vacío');
+  // Defensivo para cualquier consumidor (no solo la tool MCP): una actualización
+  // sin campos definidos lanzaría un UPDATE que solo incrementa la versión.
+  const definedChanges = Object.values(changes).filter(
+    (value) => value !== undefined,
+  ).length;
+
+  if (definedChanges === 0) {
+    throw new ValidationError(
+      'No hay cambios que aplicar. Indica al menos un campo: title, description, status, priority, assignedTo, estimatedHours, dueDate o handoffNote.',
+    );
   }
-  
-  return db.transaction(async(tx)=>{
 
-    const updatedTask= await updateWithOptimisticLock(id,expectedVersion,changes,tx);
+  // Normalizamos el título en una copia local antes de llegar al repositorio.
+  const normalizedChanges: TaskUpdateChanges = { ...changes };
+
+  if (normalizedChanges.title !== undefined) {
+    const title = normalizedChanges.title.trim();
+
+    if (title.length === 0) {
+      throw new ValidationError('El título de la tarea no puede estar vacío');
+    }
+
+    normalizedChanges.title = title;
+  }
+
+  return db.transaction(async(tx)=>{
+    const existing = await resolveTask(idOrKey, tx);
+    const updatedTask= await updateWithOptimisticLock(
+      existing.id,expectedVersion,normalizedChanges,tx
+    );
 
     if(!updatedTask){
-      const currentTask= await findTaskById(id,tx);
+      const currentTask= await findTaskById(existing.id,tx);
       
       if(!currentTask){
 
-        throw new NotFoundError(`Tarea con id: ${id} no encontrada`);
+        throw new NotFoundError(`Tarea con id: ${existing.id} no encontrada`);
       }
 
       throw new VersionConflictError(`La version: ${expectedVersion} no coincide con la version de la tarea: ${currentTask.version}`);
@@ -204,17 +230,18 @@ export async function updateTask(id:string,expectedVersion:number,changes:TaskUp
     
 }
 
-export async function softDeleteTask(id:string,expectedVersion:number, actor:ActorContext):Promise<Task> {
+export async function softDeleteTask(idOrKey:string,expectedVersion:number, actor:ActorContext):Promise<Task> {
 
   return db.transaction(async (tx)=>{
+    const existing = await resolveTask(idOrKey, tx);
 
-    const deletedTask= await softDeleteWithOptimisticLock(id,expectedVersion,tx);
+    const deletedTask= await softDeleteWithOptimisticLock(existing.id,expectedVersion,tx);
 
     if(!deletedTask){
-      const currentTask= await findTaskById(id,tx);
+      const currentTask= await findTaskById(existing.id,tx);
 
       if(!currentTask){
-        throw new NotFoundError(`Tarea con id: ${id} no encontrada`);
+        throw new NotFoundError(`Tarea con id: ${existing.id} no encontrada`);
       }
       
       throw new VersionConflictError(`La version: ${expectedVersion} no coincide con la version de la tarea: ${currentTask.version}`);
@@ -240,11 +267,18 @@ export async function softDeleteTask(id:string,expectedVersion:number, actor:Act
   
 }
 
-/**
- * Detecta una violación de unicidad de PostgreSQL (SQLSTATE 23505).
- *
- * Drizzle 0.45 puede envolver el error original del driver en un
- * `DrizzleQueryError`, dejándolo accesible en `.cause`. Recorremos la cadena
- * de causas sin acoplarnos a la clase concreta del error.
- */
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+async function resolveTask(idOrKey: string, tx:DbExecutor): Promise<Task> {
+  const normalized = idOrKey.trim();
+  const task = UUID_REGEX.test(normalized)
+    ? await findTaskById(normalized, tx)
+    : await findTaskByKey(normalized.toUpperCase(), tx);
+
+  if (task === null) {
+    throw new NotFoundError(`Tarea no encontrada: ${idOrKey}`);
+  }
+
+  return task;
+}

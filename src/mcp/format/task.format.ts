@@ -70,5 +70,9 @@ export function formatTask(task: Task): string {
     `- creada: ${formatMoment(task.createdAt)} | actualizada: ${formatMoment(task.updatedAt)}`,
   );
 
+  if (task.deletedAt !== null) {
+    lines.push(`- borrado: ${formatMoment(task.deletedAt)}`);
+  }
+
   return lines.join('\n');
 }

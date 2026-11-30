@@ -18,6 +18,7 @@ import type { ActorContext } from '../../domain/types.js';
 
 import {createHistoryRepo} from '../../infrastructure/repositories/history.repository.js'
 import { isUniqueViolation } from '../../infrastructure/database/errors.js';
+import type { DbExecutor } from '../../infrastructure/repositories/types.js';
 
 export type CreateProjectInput = Omit<
   NewProject,
@@ -112,7 +113,7 @@ export async function getActiveProjects(): Promise<Project[]> {
   return listActiveProjects();
 }
 
-export async function updateProject(id:string,expectedVersion:number,changes:ProjectUpdateChanges, actor:ActorContext):Promise<Project> {
+export async function updateProject(idOrKey:string,expectedVersion:number,changes:ProjectUpdateChanges, actor:ActorContext):Promise<Project> {
 
   if (Object.keys(changes).length === 0) {
     throw new ValidationError('Debes indicar al menos un campo para actualizar');
@@ -129,14 +130,15 @@ export async function updateProject(id:string,expectedVersion:number,changes:Pro
 
   return db.transaction(async(tx)=>{
     
-    const updatedProject= await updateWithOptimisticLock(id,expectedVersion,normalizedChanges,tx);
+    const existing= await resolveProject(idOrKey,tx);
+    const updatedProject= await updateWithOptimisticLock(existing.id,expectedVersion,normalizedChanges,tx);
 
     if(!updatedProject){
-      const currentProject= await findProjectById(id,tx);
+      const currentProject= await findProjectById(existing.id,tx);
       
       if(!currentProject){
 
-        throw new NotFoundError(`Proyecto con id: ${id} no encontrado`);
+        throw new NotFoundError(`Proyecto con id: ${existing.id} no encontrado`);
       }
 
       throw new VersionConflictError(`La version: ${expectedVersion} no coincide con la version del proyecto: ${currentProject.version}`);
@@ -163,17 +165,18 @@ export async function updateProject(id:string,expectedVersion:number,changes:Pro
     
 }
 
-export async function softDeleteProject(id:string,expectedVersion:number, actor:ActorContext):Promise<Project> {
+export async function softDeleteProject(idOrKey:string,expectedVersion:number, actor:ActorContext):Promise<Project> {
 
   return db.transaction(async (tx)=>{
 
-    const deletedProject= await softDeleteWithOptimisticLock(id,expectedVersion,tx);
+    const existing= await resolveProject(idOrKey,tx);
+    const deletedProject= await softDeleteWithOptimisticLock(existing.id,expectedVersion,tx);
 
     if(!deletedProject){
-      const currentProject= await findProjectById(id,tx);
+      const currentProject= await findProjectById(existing.id,tx);
 
       if(!currentProject){
-        throw new NotFoundError(`Proyecto con id: ${id} no encontrado`);
+        throw new NotFoundError(`Proyecto con id: ${existing.id} no encontrado`);
       }
       
       throw new VersionConflictError(`La version: ${expectedVersion} no coincide con la version del proyecto: ${currentProject.version}`);
@@ -197,4 +200,23 @@ export async function softDeleteProject(id:string,expectedVersion:number, actor:
 
   })
   
+}
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function resolveProject(
+  idOrPrefix: string,
+  tx: DbExecutor,
+): Promise<Project> {
+  const normalized = idOrPrefix.trim();
+  const project = UUID_REGEX.test(normalized)
+    ? await findProjectById(normalized, tx)
+    : await findProjectByPrefix(normalized.toUpperCase(), tx);
+
+  if (project === null) {
+    throw new NotFoundError(`Proyecto no encontrado: ${idOrPrefix}`);
+  }
+
+  return project;
 }
