@@ -169,7 +169,7 @@ export async function updateTask(id:string,expectedVersion:number,changes:TaskUp
   }
   
   return db.transaction(async(tx)=>{
-    
+
     const updatedTask= await updateWithOptimisticLock(id,expectedVersion,changes,tx);
 
     if(!updatedTask){

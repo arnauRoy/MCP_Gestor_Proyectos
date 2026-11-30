@@ -13,7 +13,7 @@ import { ValidationError } from '../../domain/errors.js';
 import { getActorContext } from "../context.js";
 import { taskStatusEnum, priorityEnum } from "../../infrastructure/database/schema/index.js";
 
-export async function registerTasksTools(server:McpServer){
+export function registerTasksTools(server:McpServer){
     server.registerTool(
     'create_task',
     {

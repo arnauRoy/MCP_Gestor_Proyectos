@@ -1,4 +1,10 @@
 import type { Task } from '../../infrastructure/database/schema/index.js';
+import {
+  formatDay,
+  formatMoment,
+  MAX_DESCRIPTION_CHARS,
+  truncate,
+} from './format.utils.js';
 
 /**
  * Formateador compacto de una tarea para consumo por un LLM (plan §7.2).
@@ -12,25 +18,8 @@ import type { Task } from '../../infrastructure/database/schema/index.js';
  */
 
 // Límites pensados para no inundar el contexto del modelo con textos enormes.
-const MAX_DESCRIPTION_CHARS = 600;
+// `MAX_DESCRIPTION_CHARS` es compartido con `project.format.ts`.
 const MAX_HANDOFF_CHARS = 300;
-
-/** Normaliza espacios/saltos de línea y recorta con puntos suspensivos. */
-function truncate(text: string, maxChars: number): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
-
-  return clean.length <= maxChars ? clean : `${clean.slice(0, maxChars - 1)}…`;
-}
-
-/** `2026-11-28` (día, en UTC). */
-function formatDay(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
-
-/** `2026-11-28 10:30Z` (minuto, en UTC) para marcas de auditoría. */
-function formatMoment(date: Date): string {
-  return `${date.toISOString().slice(0, 16).replace('T', ' ')}Z`;
-}
 
 /**
  * Devuelve algo como:
