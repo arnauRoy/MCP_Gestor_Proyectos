@@ -1,4 +1,4 @@
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
   createProject,
@@ -13,7 +13,7 @@ import type { ProjectUpdateChanges } from '../../infrastructure/repositories/pro
 import { getActorContext } from '../context.js';
 import { runTool } from '../errors.js';
 import { formatProject } from '../format/project.format.js';
-
+import { exactlyOneOf, pickIdentifier, expectedVersionField, nullable } from './shared.js';
 /**
  * Tools de proyectos (Fase 1A).
  *
@@ -32,23 +32,18 @@ import { formatProject } from '../format/project.format.js';
  */
 
 /** Mensaje único para no duplicar texto entre la tool y el servicio. */
-const NO_CHANGES_MESSAGE =
-  'No hay cambios que aplicar. Indica al menos un campo: name, description o status.';
-
-const IDENTIFIER_MESSAGE =
-  'Indica exactamente uno: id (UUID) o keyPrefix (ej. MCP).';
 
 /**
  * Exige exactamente uno de los dos identificadores (`id` o `keyPrefix`).
  * Se aplica con `.refine` sobre el objeto completo para que el SDK rechace la
  * llamada antes de ejecutar el handler.
  */
-function exactlyOneIdentifier(value: {
-  id?: string | undefined;
-  keyPrefix?: string | undefined;
-}): boolean {
-  return (value.id !== undefined) !== (value.keyPrefix !== undefined);
-}
+
+const NO_CHANGES_MESSAGE =
+  'No hay cambios que aplicar. Indica al menos un campo: name, description o status.';
+
+const IDENTIFIER_MESSAGE =
+  'Indica exactamente uno: id (UUID) o keyPrefix (ej. MCP).';
 
 const identifierFields = {
   id: z.uuid().optional().describe('UUID interno del proyecto.'),
@@ -81,23 +76,19 @@ const createProjectSchema = z.strictObject({
 const updateProjectSchema = z
   .strictObject({
     ...identifierFields,
-    expectedVersion: z
-      .number()
-      .int()
-      .positive()
-      .describe('Versión leída con get_project (bloqueo optimista).'),
+    expectedVersion: expectedVersionField("get_project"),
     name: z.string().trim().min(1).max(200).optional(),
-    description: z.string().nullable().optional(),
+    description: nullable(z.string()).optional(),
     status: z.enum(PROJECT_STATUSES).optional(),
   })
-  .refine(exactlyOneIdentifier, {
+  .refine(exactlyOneOf('id', 'keyPrefix'), {
     message: IDENTIFIER_MESSAGE,
     path: ['id'],
   });
 
 const getProjectSchema = z
   .strictObject({ ...identifierFields })
-  .refine(exactlyOneIdentifier, {
+  .refine(exactlyOneOf('id', 'keyPrefix'), {
     message: IDENTIFIER_MESSAGE,
     path: ['id'],
   });
@@ -105,23 +96,13 @@ const getProjectSchema = z
 const deleteProjectSchema = z
   .strictObject({
     ...identifierFields,
-    expectedVersion: z
-      .number()
-      .int()
-      .positive()
-      .describe('Versión leída con get_project (bloqueo optimista).'),
+    expectedVersion: expectedVersionField("get_project"),
   })
-  .refine(exactlyOneIdentifier, {
+  .refine(exactlyOneOf('id', 'keyPrefix'), {
     message: IDENTIFIER_MESSAGE,
     path: ['id'],
   });
 
-/**
- * Resuelve `id` o `keyPrefix` al UUID interno (las firmas del servicio usan
- * UUID). `getProjectByPrefix` ya normaliza mayúsculas/espacios.
- *
- * El schema exige exactamente uno; el `throw` final es defensivo.
- */
 type ProjectChangesInput = {
   name?: string | undefined;
   description?: string | null | undefined;
@@ -202,7 +183,7 @@ export function registerProjectsTools(server: McpServer): void {
         if (Object.keys(changes).length === 0) {
           throw new ValidationError(NO_CHANGES_MESSAGE);
         }
-        const identifier=input.id??input.keyPrefix!;
+        const identifier=pickIdentifier(input.id,input.keyPrefix,IDENTIFIER_MESSAGE);
         const updated = await updateProject(
           identifier,
           input.expectedVersion,
@@ -223,7 +204,7 @@ export function registerProjectsTools(server: McpServer): void {
     },
     (input) =>
       runTool(async () => {
-        const identifier=input.id??input.keyPrefix!;
+        const identifier=pickIdentifier(input.id,input.keyPrefix,IDENTIFIER_MESSAGE);
         const deleted = await softDeleteProject(
           identifier,
           input.expectedVersion,

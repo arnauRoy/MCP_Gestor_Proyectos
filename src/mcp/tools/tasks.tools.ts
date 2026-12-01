@@ -13,6 +13,7 @@ import type { TaskUpdateChanges } from '../../infrastructure/repositories/tasks.
 import { getActorContext } from '../context.js';
 import { runTool } from '../errors.js';
 import { formatTask } from '../format/task.format.js';
+import { exactlyOneOf, pickIdentifier, expectedVersionField, nullable } from './shared.js';
 
 /**
  * Tools de tareas (Fase 1A).
@@ -34,18 +35,6 @@ const NO_CHANGES_MESSAGE =
 
 const IDENTIFIER_MESSAGE =
   'Indica exactamente uno: id (UUID) o shortKey (ej. MCP-12).';
-
-/**
- * Exige exactamente uno de los dos identificadores (`id` o `shortKey`).
- * Se aplica con `.refine` sobre el objeto completo para que el SDK rechace la
- * llamada antes de ejecutar el handler.
- */
-function exactlyOneIdentifier(value: {
-  id?: string | undefined;
-  shortKey?: string | undefined;
-}): boolean {
-  return (value.id !== undefined) !== (value.shortKey !== undefined);
-}
 
 const identifierFields = {
   id: z.uuid().optional().describe('UUID interno de la tarea.'),
@@ -95,28 +84,24 @@ const createTaskSchema = z.strictObject({
 const updateTaskSchema = z
   .strictObject({
     ...identifierFields,
-    expectedVersion: z
-      .number()
-      .int()
-      .positive()
-      .describe('Versión leída con get_task (bloqueo optimista).'),
+    expectedVersion:expectedVersionField("get_task"),
     title: z.string().trim().min(1).max(300).optional(),
-    description: z.string().nullable().optional(),
+    description: nullable(z.string()).optional(),
     status: z.enum(TASK_STATUSES).optional(),
     priority: z.enum(PRIORITIES).optional(),
-    assignedTo: z.string().trim().min(1).max(100).nullable().optional(),
-    estimatedHours: z.number().nonnegative().max(9999.99).nullable().optional(),
-    dueDate: z.string().datetime().nullable().optional(),
-    handoffNote: z.string().nullable().optional(),
+    assignedTo: nullable(z.string().trim().min(1).max(100)).optional(),
+    estimatedHours: nullable(z.number().nonnegative().max(9999.99)).optional(),
+    dueDate: nullable(z.string().datetime()).optional(),
+    handoffNote: nullable(z.string()).optional(),
   })
-  .refine(exactlyOneIdentifier, {
+  .refine(exactlyOneOf('id','shortKey'), {
     message: IDENTIFIER_MESSAGE,
     path: ['id'],
   });
 
 const getTaskSchema = z
   .strictObject({ ...identifierFields })
-  .refine(exactlyOneIdentifier, {
+  .refine(exactlyOneOf('id','shortKey'), {
     message: IDENTIFIER_MESSAGE,
     path: ['id'],
   });
@@ -124,28 +109,12 @@ const getTaskSchema = z
 const deleteTaskSchema = z
   .strictObject({
     ...identifierFields,
-    expectedVersion: z
-      .number()
-      .int()
-      .positive()
-      .describe('Versión leída con get_task (bloqueo optimista).'),
+    expectedVersion:expectedVersionField("get_task"),
   })
-  .refine(exactlyOneIdentifier, {
+  .refine(exactlyOneOf('id','shortKey'), {
     message: IDENTIFIER_MESSAGE,
     path: ['id'],
   });
-
-/**
- * Resuelve `id` o `shortKey` al UUID interno.
- *
- * Por qué es asíncrono: `updateTask` y `softDeleteTask` reciben un UUID y
- * filtran por `tasks.id`. Si les pasáramos `"MCP-12"`, PostgreSQL fallaría con
- * `22P02 invalid input syntax for type uuid`. Por eso una `shortKey` se
- * traduce primero a su UUID con `getTaskByKey`.
- *
- * El schema ya exige exactamente uno de los dos; el `throw` final es defensivo
- * para cualquier consumidor que llame al helper sin pasar por Zod.
- */
 
 type TaskChangesInput = {
   title?: string | undefined;
@@ -231,7 +200,7 @@ export function registerTasksTools(server: McpServer): void {
         if (Object.keys(changes).length === 0) {
           throw new ValidationError(NO_CHANGES_MESSAGE);
         }
-        const identifier=input.id??input.shortKey!;
+        const identifier=pickIdentifier(input.id,input.shortKey,IDENTIFIER_MESSAGE);
         const updated = await updateTask(
           identifier,
           input.expectedVersion,
@@ -276,7 +245,7 @@ export function registerTasksTools(server: McpServer): void {
     },
     (input) =>
       runTool(async () => {
-        const identifier=input.id??input.shortKey!;
+        const identifier=pickIdentifier(input.id,input.shortKey,IDENTIFIER_MESSAGE);
         const deleted = await softDeleteTask(
           identifier,
           input.expectedVersion,
