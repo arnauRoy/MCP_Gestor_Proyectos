@@ -8,10 +8,11 @@ import {
   createProjectRepo,
   findProjectById,
   findProjectByPrefix,
-  listActiveProjects,
+  findProjects,
   updateWithOptimisticLock,
   softDeleteWithOptimisticLock,
   type ProjectUpdateChanges,
+  type ListProjectsFilters,
 } from '../../infrastructure/repositories/project.repository.js';
 import { NotFoundError, ValidationError, VersionConflictError } from '../../domain/errors.js';
 import type { ActorContext } from '../../domain/types.js';
@@ -109,8 +110,18 @@ export async function createProject(
   };
 }
 
-export async function getActiveProjects(): Promise<Project[]> {
-  return listActiveProjects();
+const MAX_LIST_LIMIT = 100;
+const DEFAULT_LIST_LIMIT = 50;
+
+export async function listProjects(
+  filter: ListProjectsFilters = {},
+): Promise<Project[]> {
+  const limit = Math.min(
+    Math.max(filter.limit ?? DEFAULT_LIST_LIMIT, 1),
+    MAX_LIST_LIMIT,
+  );
+
+  return findProjects({ ...filter, limit });
 }
 
 export async function updateProject(idOrKey:string,expectedVersion:number,changes:ProjectUpdateChanges, actor:ActorContext):Promise<Project> {
