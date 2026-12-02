@@ -1,5 +1,4 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { z } from 'zod';
 import {
   createProject,
   getProjectById,
@@ -8,22 +7,28 @@ import {
   updateProject,
   listProjects,
 } from '../../application/services/project.service.js';
-import { PROJECT_STATUSES } from '../../domain/enums.js';
 import { ValidationError } from '../../domain/errors.js';
 import type { ProjectUpdateChanges } from '../../infrastructure/repositories/project.repository.js';
 import { getActorContext } from '../context.js';
 import { runTool } from '../errors.js';
 import { formatProject, formatProjectList } from '../format/project.format.js';
-import { exactlyOneOf, pickIdentifier, expectedVersionField, nullable } from './shared.js';
+import { 
+  getProjectSchema, 
+  createProjectSchema,
+  updateProjectSchema,
+  deleteProjectSchema,
+  listProjectsSchema,
+  NO_CHANGES_MESSAGE,
+  IDENTIFIER_MESSAGE  
+} from '../schemas/project.schema.js';
+import {pickIdentifier} from '../schemas/shared.schema.js';
+
 /**
  * Tools de proyectos (Fase 1A).
  *
  * Reglas de esta capa:
  * - Solo valida con Zod y llama a `project.service`; la lógica vive en la capa
  *   de aplicación.
- * - Los schemas son `z.strictObject` (Zod 4): un campo desconocido (p. ej.
- *   `key_prefix` en vez de `keyPrefix`) FALLA en vez de descartarse en
- *   silencio.
  * - Los límites de longitud replican el esquema PostgreSQL (plan §8.2) para
  *   que el error llegue antes que el de la base de datos: `keyPrefix`
  *   varchar(8) y `name` varchar(200).
@@ -31,83 +36,6 @@ import { exactlyOneOf, pickIdentifier, expectedVersionField, nullable } from './
  * - `keyPrefix` es inmutable: no forma parte de los campos actualizables, solo
  *   del identificador.
  */
-
-/** Mensaje único para no duplicar texto entre la tool y el servicio. */
-
-/**
- * Exige exactamente uno de los dos identificadores (`id` o `keyPrefix`).
- * Se aplica con `.refine` sobre el objeto completo para que el SDK rechace la
- * llamada antes de ejecutar el handler.
- */
-
-const NO_CHANGES_MESSAGE =
-  'No hay cambios que aplicar. Indica al menos un campo: name, description o status.';
-
-const IDENTIFIER_MESSAGE =
-  'Indica exactamente uno: id (UUID) o keyPrefix (ej. MCP).';
-
-const identifierFields = {
-  id: z.uuid().optional().describe('UUID interno del proyecto.'),
-  keyPrefix: z
-    .string()
-    .trim()
-    .min(1)
-    .max(8)
-    .optional()
-    .describe('Prefijo legible del proyecto, ej. MCP (máximo 8 caracteres).'),
-};
-
-const createProjectSchema = z.strictObject({
-  keyPrefix: z
-    .string()
-    .trim()
-    .min(1, 'El prefijo no puede estar vacío')
-    .max(8, 'El prefijo no puede superar 8 caracteres')
-    .regex(/^[A-Za-z0-9]+$/, 'Solo letras y números')
-    .describe('Prefijo único del proyecto, se normaliza a mayúsculas.'),
-  name: z
-    .string()
-    .trim()
-    .min(1, 'El nombre no puede estar vacío')
-    .max(200, 'El nombre no puede superar 200 caracteres'),
-  description: z.string().optional(),
-  status: z.enum(PROJECT_STATUSES).optional(),
-});
-
-const updateProjectSchema = z
-  .strictObject({
-    ...identifierFields,
-    expectedVersion: expectedVersionField("get_project"),
-    name: z.string().trim().min(1).max(200).optional(),
-    description: nullable(z.string()).optional(),
-    status: z.enum(PROJECT_STATUSES).optional(),
-  })
-  .refine(exactlyOneOf('id', 'keyPrefix'), {
-    message: IDENTIFIER_MESSAGE,
-    path: ['id'],
-  });
-
-const getProjectSchema = z
-  .strictObject({ ...identifierFields })
-  .refine(exactlyOneOf('id', 'keyPrefix'), {
-    message: IDENTIFIER_MESSAGE,
-    path: ['id'],
-  });
-
-const listProjectsSchema = z.strictObject({
-  status: z.enum(PROJECT_STATUSES).optional(),
-  limit: z.number().int().min(1).max(100).optional(),
-});
-
-const deleteProjectSchema = z
-  .strictObject({
-    ...identifierFields,
-    expectedVersion: expectedVersionField("get_project"),
-  })
-  .refine(exactlyOneOf('id', 'keyPrefix'), {
-    message: IDENTIFIER_MESSAGE,
-    path: ['id'],
-  });
 
 type ProjectChangesInput = {
   name?: string | undefined;

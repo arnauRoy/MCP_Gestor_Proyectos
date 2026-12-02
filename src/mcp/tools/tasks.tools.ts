@@ -13,7 +13,7 @@ import type { TaskUpdateChanges } from '../../infrastructure/repositories/tasks.
 import { getActorContext } from '../context.js';
 import { runTool } from '../errors.js';
 import { formatTask } from '../format/task.format.js';
-import { exactlyOneOf, pickIdentifier, expectedVersionField, nullable } from './shared.js';
+import { exactlyOneOf, pickIdentifier, expectedVersionField, nullable } from '../schemas/shared.schema.js';
 
 /**
  * Tools de tareas (Fase 1A).
