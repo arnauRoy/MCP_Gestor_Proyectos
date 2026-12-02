@@ -1,6 +1,6 @@
 import { and,asc, eq, isNull, sql } from 'drizzle-orm';//Para el filtrado de consultas
 import { db,} from '../database/connection.js';
-import { projects, type NewProject, type Project } from '../database/schema/index.js';
+import { projects, type NewProject, type Project, type ProjectStatus } from '../database/schema/index.js';
 import { type DbExecutor } from './types.js';
 // Permite pasar tanto `db` como una transacción `tx`
 //Transacciones nos permiten hacer rollback si no se ejecuta toda la consulta
@@ -10,6 +10,13 @@ import { type DbExecutor } from './types.js';
 export type ProjectUpdateChanges = Partial<
   Omit<NewProject, 'id' | 'keyPrefix' |'createdAt' | 'version' | 'updatedAt'| 'deletedAt'>
 >;//Restringe los campos que pueden ser modificados en el update
+
+
+export type ListProjectsFilters = {
+  status?: ProjectStatus | undefined;
+  limit?: number | undefined;
+};
+
 
 export async function findProjectById(id:string,executor:DbExecutor=db):Promise<Project | null>{
 
@@ -40,17 +47,22 @@ export async function findProjectByPrefix(KeyPrefix:string,executor:DbExecutor=d
     return project ?? null;
 }
 
-export async function listActiveProjects(executor: DbExecutor = db): Promise<Project[]>{
+export async function findProjects(filter:ListProjectsFilters,executor: DbExecutor = db): Promise<Project[]>{
+
+  const conditions = [isNull(projects.deletedAt)];
+  
+
+  if(filter.status!==undefined){
+    conditions.push(eq(projects.status,filter.status))
+  }
 
     const projectsResult =await executor
     .select()
     .from(projects)
     .where(
-        and(
-            isNull(projects.deletedAt),
-            (eq(projects.status,'ACTIVE'))
-        )
-    ).orderBy(asc(projects.createdAt));
+        and(...conditions))
+      .orderBy(asc(projects.createdAt))
+      .limit(filter.limit??50);
 
     return projectsResult;
 }
