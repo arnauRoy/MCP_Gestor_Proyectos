@@ -11,7 +11,6 @@ export type ProjectUpdateChanges = Partial<
   Omit<NewProject, 'id' | 'keyPrefix' |'createdAt' | 'version' | 'updatedAt'| 'deletedAt'>
 >;//Restringe los campos que pueden ser modificados en el update
 
-
 export async function findProjectById(id:string,executor:DbExecutor=db):Promise<Project | null>{
 
     const [project]:Project[] = await executor//desestructuracion guardamos el primer y unico resultado

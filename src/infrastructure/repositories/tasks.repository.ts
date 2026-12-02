@@ -1,6 +1,6 @@
 import { db } from '../database/connection.js';
-import { and,max,sql, eq, isNull } from 'drizzle-orm';//Para el filtrado de consultas
-import { tasks, type NewTask, type Task } from '../database/schema/tasks.js';
+import { and,max,sql, eq, isNull,asc } from 'drizzle-orm';//Para el filtrado de consultas
+import { tasks, type NewTask, type Task, type TaskStatus, type Priority } from '../database/schema/index.js';
 import { type DbExecutor } from './types.js';
 
 export type EditableTaskFields = Partial<
@@ -9,6 +9,46 @@ export type EditableTaskFields = Partial<
 export type TaskUpdateChanges = {
   [K in keyof EditableTaskFields]?: EditableTaskFields[K] | undefined;
 }
+
+export type ListTasksFilters = {
+  projectId?: string | undefined;
+  status?: TaskStatus | undefined;
+  priority?: Priority | undefined;
+  assignedTo?: string | undefined;
+  limit?: number | undefined;
+};
+
+export async function findTasks(
+  filter: ListTasksFilters = {},
+  executor: DbExecutor = db,
+): Promise<Task[]> {
+  
+  const conditions = [isNull(tasks.deletedAt)];
+
+  if (filter.projectId !== undefined) {
+    conditions.push(eq(tasks.projectId, filter.projectId));
+  }
+
+  if (filter.status !== undefined) {
+    conditions.push(eq(tasks.status, filter.status));
+  }
+
+  if (filter.priority !== undefined) {
+    conditions.push(eq(tasks.priority, filter.priority));
+  }
+
+  if (filter.assignedTo !== undefined) {
+    conditions.push(eq(tasks.assignedTo, filter.assignedTo));
+  }
+
+  return executor
+    .select()
+    .from(tasks)
+    .where(and(...conditions))
+    .orderBy(asc(tasks.createdAt))
+    .limit(filter.limit ?? 50);
+}
+
 export async function findTaskById(id:string,executor:DbExecutor=db):Promise<Task |null> {
 
     const [task] = await executor
