@@ -1,5 +1,4 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { z } from 'zod';
 import {
   createTask,
   getTaskById,
@@ -7,13 +6,19 @@ import {
   softDeleteTask,
   updateTask,
 } from '../../application/services/task.service.js';
-import { PRIORITIES, TASK_STATUSES } from '../../domain/enums.js';
 import { ValidationError } from '../../domain/errors.js';
 import type { TaskUpdateChanges } from '../../infrastructure/repositories/tasks.repository.js';
 import { getActorContext } from '../context.js';
 import { runTool } from '../errors.js';
 import { formatTask } from '../format/task.format.js';
-import { exactlyOneOf, pickIdentifier, expectedVersionField, nullable } from '../schemas/shared.schema.js';
+import { pickIdentifier } from '../schemas/shared.schema.js';
+import { createTaskSchema, 
+  updateTaskSchema, 
+  deleteTaskSchema, 
+  getTaskSchema,
+  NO_CHANGES_MESSAGE,
+  IDENTIFIER_MESSAGE
+} from '../schemas/task.schema.js';
 
 /**
  * Tools de tareas (Fase 1A).
@@ -21,100 +26,11 @@ import { exactlyOneOf, pickIdentifier, expectedVersionField, nullable } from '..
  * Reglas de esta capa:
  * - Solo valida con Zod y llama a `task.service`; la lógica vive en la capa de
  *   aplicación.
- * - Los schemas son `z.strictObject` (Zod 4): un campo desconocido (p. ej.
- *   `handoff_note` en vez de `handoffNote`) FALLA en vez de descartarse en
- *   silencio.
  * - Los límites de longitud replican el esquema PostgreSQL (plan §8.2) para
  *   que el error llegue antes que el de la base de datos.
  * - Las tools de escritura usan `expectedVersion` (bloqueo optimista, §8.3).
  */
 
-/** Mensaje único para no duplicar texto entre la tool y el servicio. */
-const NO_CHANGES_MESSAGE =
-  'No hay cambios que aplicar. Indica al menos un campo: title, description, status, priority, assignedTo, estimatedHours, dueDate o handoffNote.';
-
-const IDENTIFIER_MESSAGE =
-  'Indica exactamente uno: id (UUID) o shortKey (ej. MCP-12).';
-
-const identifierFields = {
-  id: z.uuid().optional().describe('UUID interno de la tarea.'),
-  shortKey: z
-    .string()
-    .trim()
-    .min(1)
-    .max(32)
-    .optional()
-    .describe('Clave legible de la tarea, ej. MCP-12.'),
-};
-
-const createTaskSchema = z.strictObject({
-  projectId: z.uuid('projectId debe ser un UUID válido'),
-  title: z
-    .string()
-    .trim()
-    .min(1, 'El título no puede estar vacío')
-    .max(300, 'El título no puede superar 300 caracteres'),
-  description: z.string().optional(),
-  status: z.enum(TASK_STATUSES).optional(),
-  priority: z.enum(PRIORITIES).optional(),
-  assignedTo: z
-    .string()
-    .trim()
-    .min(1)
-    .max(100, 'assignedTo no puede superar 100 caracteres')
-    .optional(),
-  estimatedHours: z
-    .number()
-    .nonnegative()
-    .max(9999.99, 'estimatedHours no puede superar 9999.99')
-    .optional(),
-  dueDate: z
-    .string()
-    .datetime({ message: 'dueDate debe ser una fecha ISO-8601 válida' })
-    .optional(),
-  handoffNote: z.string().optional(),
-  source: z
-    .string()
-    .trim()
-    .min(1)
-    .max(50, 'source no puede superar 50 caracteres')
-    .optional(),
-});
-
-const updateTaskSchema = z
-  .strictObject({
-    ...identifierFields,
-    expectedVersion:expectedVersionField("get_task"),
-    title: z.string().trim().min(1).max(300).optional(),
-    description: nullable(z.string()).optional(),
-    status: z.enum(TASK_STATUSES).optional(),
-    priority: z.enum(PRIORITIES).optional(),
-    assignedTo: nullable(z.string().trim().min(1).max(100)).optional(),
-    estimatedHours: nullable(z.number().nonnegative().max(9999.99)).optional(),
-    dueDate: nullable(z.string().datetime()).optional(),
-    handoffNote: nullable(z.string()).optional(),
-  })
-  .refine(exactlyOneOf('id','shortKey'), {
-    message: IDENTIFIER_MESSAGE,
-    path: ['id'],
-  });
-
-const getTaskSchema = z
-  .strictObject({ ...identifierFields })
-  .refine(exactlyOneOf('id','shortKey'), {
-    message: IDENTIFIER_MESSAGE,
-    path: ['id'],
-  });
-
-const deleteTaskSchema = z
-  .strictObject({
-    ...identifierFields,
-    expectedVersion:expectedVersionField("get_task"),
-  })
-  .refine(exactlyOneOf('id','shortKey'), {
-    message: IDENTIFIER_MESSAGE,
-    path: ['id'],
-  });
 
 type TaskChangesInput = {
   title?: string | undefined;

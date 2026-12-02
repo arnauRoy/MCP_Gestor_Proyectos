@@ -13,7 +13,7 @@ export const NO_CHANGES_MESSAGE =
 export const IDENTIFIER_MESSAGE =
   'Indica exactamente uno: id (UUID) o keyPrefix (ej. MCP).';
 
-export const identifierFields = {
+const identifierFields = {
   id: z.uuid().optional().describe('UUID interno del proyecto.'),
   keyPrefix: z
     .string()
