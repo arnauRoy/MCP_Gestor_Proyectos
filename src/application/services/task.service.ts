@@ -12,14 +12,16 @@ import {
   getNextNumber,
   updateWithOptimisticLock,
   softDeleteWithOptimisticLock,
+  findTasks,
   type TaskUpdateChanges,
+  type ListTasksFilters,
 } from '../../infrastructure/repositories/tasks.repository.js';
 import { createHistoryRepo } from '../../infrastructure/repositories/history.repository.js';
 import { NotFoundError, ValidationError, VersionConflictError } from '../../domain/errors.js';
 import type { ActorContext } from '../../domain/types.js';
 import { isUniqueViolation } from '../../infrastructure/database/errors.js';
 import type { DbExecutor } from '../../infrastructure/repositories/types.js';
-
+import { getProjectByPrefix } from './project.service.js';
 /**
  * Entrada pública para crear una tarea.
  *
@@ -162,6 +164,42 @@ export async function createTask(
     // Cualquier otro error se propaga tal cual (NotFoundError, fallos de BD…).
     throw error;
   }
+}
+
+const MAX_LIST_LIMIT = 100;
+const DEFAULT_LIST_LIMIT = 50;
+
+export type ListTasksInput = ListTasksFilters & {
+  projectKey?: string | undefined;
+};
+
+export async function listTasks(input:ListTasksInput={}):Promise<Task[]>{
+  
+  const { projectKey, ...rest } = input;
+
+  if (rest.projectId !== undefined && projectKey !== undefined) {
+    throw new ValidationError(
+      'Indica `projectId` o `projectKey`, pero no ambos a la vez.',
+    );
+  }
+
+  let resolvedProjectId = rest.projectId;
+
+  if (projectKey !== undefined && resolvedProjectId === undefined) {
+    const project = await getProjectByPrefix(projectKey);
+    resolvedProjectId = project.id;
+  }
+
+    const limit = Math.min(
+    Math.max(input.limit ?? DEFAULT_LIST_LIMIT, 1),
+    MAX_LIST_LIMIT,
+  );  
+
+  return findTasks({
+    ...rest,
+    projectId:resolvedProjectId,
+    limit})
+
 }
 
 
