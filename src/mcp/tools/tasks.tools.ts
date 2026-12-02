@@ -4,20 +4,22 @@ import {
   getTaskById,
   getTaskByKey,
   softDeleteTask,
+  listTasks,
   updateTask,
 } from '../../application/services/task.service.js';
 import { ValidationError } from '../../domain/errors.js';
 import type { TaskUpdateChanges } from '../../infrastructure/repositories/tasks.repository.js';
 import { getActorContext } from '../context.js';
 import { runTool } from '../errors.js';
-import { formatTask } from '../format/task.format.js';
+import { formatTask, formatTaskList } from '../format/task.format.js';
 import { pickIdentifier } from '../schemas/shared.schema.js';
 import { createTaskSchema, 
   updateTaskSchema, 
   deleteTaskSchema, 
   getTaskSchema,
   NO_CHANGES_MESSAGE,
-  IDENTIFIER_MESSAGE
+  IDENTIFIER_MESSAGE,
+  listTasksSchema
 } from '../schemas/task.schema.js';
 
 /**
@@ -170,5 +172,20 @@ export function registerTasksTools(server: McpServer): void {
 
         return `Tarea eliminada correctamente:\n${formatTask(deleted)}`;
       }),
+  );
+
+  server.registerTool(
+    'list_tasks',
+    {
+      description:
+      'Lista las tareas existentes (excluyendo eliminadas). Todos los parámetros son opcionales: permite filtrar por proyecto (`projectId` o `projectKey`, no ambos), `status`, `priority`, `assignedTo` y limitar resultados (`limit`, por defecto 50, máximo 100). Devuelve el listado con la versión actual (`vX`) de cada tarea.',
+      inputSchema: listTasksSchema,
+    },
+    (input) =>
+      runTool(async () => {
+          const tasks = await listTasks(input);
+          return formatTaskList(tasks);
+
+    }),
   );
 }
