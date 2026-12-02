@@ -39,3 +39,15 @@ export function formatProject(project: Project): string {
 
   return lines.join('\n');
 }
+
+export function formatProjectList(projects: readonly Project[]): string {
+  if (projects.length === 0) {
+    return 'No se encontraron proyectos con los criterios indicados.';
+  }
+
+  const lines = projects.map(
+    (p) => `- [${p.status}] ${p.keyPrefix} — ${p.name} (v${p.version}) | id: ${p.id}`,
+  );
+
+  return `Proyectos (${projects.length}):\n${lines.join('\n')}`;
+}

@@ -76,3 +76,25 @@ export function formatTask(task: Task): string {
 
   return lines.join('\n');
 }
+
+export function formatTaskList(tasks: readonly Task[]): string {
+  if (tasks.length === 0) {
+    return 'No se encontraron tareas con los criterios indicados.';
+  }
+
+  const lines = tasks.map((t) => {
+    const meta: string[] = [`v${t.version}`];
+
+    if (t.assignedTo !== null) {
+      meta.push(`asignado: ${t.assignedTo}`);
+    }
+
+    if (t.dueDate !== null) {
+      meta.push(`vence: ${t.dueDate.toISOString().slice(0, 10)}`);
+    }
+
+    return `- [${t.status} | ${t.priority}] ${t.shortKey} — ${t.title} (${meta.join(' · ')}) | id: ${t.id}`;
+  });
+
+  return `Tareas (${tasks.length}):\n${lines.join('\n')}`;
+}
