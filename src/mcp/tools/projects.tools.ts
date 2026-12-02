@@ -6,13 +6,14 @@ import {
   getProjectByPrefix,
   softDeleteProject,
   updateProject,
+  listProjects,
 } from '../../application/services/project.service.js';
 import { PROJECT_STATUSES } from '../../domain/enums.js';
 import { ValidationError } from '../../domain/errors.js';
 import type { ProjectUpdateChanges } from '../../infrastructure/repositories/project.repository.js';
 import { getActorContext } from '../context.js';
 import { runTool } from '../errors.js';
-import { formatProject } from '../format/project.format.js';
+import { formatProject, formatProjectList } from '../format/project.format.js';
 import { exactlyOneOf, pickIdentifier, expectedVersionField, nullable } from './shared.js';
 /**
  * Tools de proyectos (Fase 1A).
@@ -92,6 +93,11 @@ const getProjectSchema = z
     message: IDENTIFIER_MESSAGE,
     path: ['id'],
   });
+
+const listProjectsSchema = z.strictObject({
+  status: z.enum(PROJECT_STATUSES).optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+});
 
 const deleteProjectSchema = z
   .strictObject({
@@ -213,5 +219,23 @@ export function registerProjectsTools(server: McpServer): void {
 
         return `Proyecto eliminado correctamente:\n${formatProject(deleted)}`;
       }),
+      
   );
+
+  server.registerTool(
+    'list_projects',
+    {
+      description:
+      'Lista los proyectos existentes (excluyendo eliminados). Todos los parámetros son opcionales: permite filtrar por `status` y limitar resultados (`limit`, por defecto 50, máximo 100).',
+      inputSchema: listProjectsSchema,
+    },
+    (input) =>
+      runTool(async () => {
+        
+        const projects=await listProjects(input)
+        return formatProjectList(projects);
+      }),
+      
+  );
+  
 }
