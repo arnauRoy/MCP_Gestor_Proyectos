@@ -6,7 +6,7 @@ import {
   getTaskSchema,
   listTasksSchema,
   updateTaskSchema,
-} from '../../../mcp/schemas/task.schema.js';
+} from '../../../src/mcp/schemas/task.schema.js';
 
 const VALID_UUID = '11111111-1111-4111-8111-111111111111';
 
