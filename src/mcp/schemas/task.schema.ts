@@ -14,6 +14,21 @@ export const NO_CHANGES_MESSAGE =
 export const IDENTIFIER_MESSAGE =
   'Indica exactamente uno: id (UUID) o shortKey (ej. MCP-12).';
 
+export const PROJECT_FILTER_MESSAGE =
+  'Indica `projectId` (UUID) o `projectKey` (ej. MCP), pero no ambos a la vez.';
+
+/** Identificador del proyecto padre: UUID interno o prefijo legible. */
+const projectIdentifierFields = {
+  projectId: z.uuid().optional().describe('UUID interno del proyecto.'),
+  projectKey: z
+    .string()
+    .trim()
+    .min(1)
+    .max(8)
+    .optional()
+    .describe('Prefijo legible del proyecto, ej. MCP (máximo 8 caracteres).'),
+};
+
 const identifierFields = {
   id: z.uuid().optional().describe('UUID interno de la tarea.'),
   shortKey: z
@@ -25,39 +40,44 @@ const identifierFields = {
     .describe('Clave legible de la tarea, ej. MCP-12.'),
 };
 
-export const createTaskSchema = z.strictObject({
-  projectId: z.uuid('projectId debe ser un UUID válido'),
-  title: z
-    .string()
-    .trim()
-    .min(1, 'El título no puede estar vacío')
-    .max(300, 'El título no puede superar 300 caracteres'),
-  description: z.string().optional(),
-  status: z.enum(TASK_STATUSES).optional(),
-  priority: z.enum(PRIORITIES).optional(),
-  assignedTo: z
-    .string()
-    .trim()
-    .min(1)
-    .max(100, 'assignedTo no puede superar 100 caracteres')
-    .optional(),
-  estimatedHours: z
-    .number()
-    .nonnegative()
-    .max(9999.99, 'estimatedHours no puede superar 9999.99')
-    .optional(),
-  dueDate: z
-    .string()
-    .datetime({ message: 'dueDate debe ser una fecha ISO-8601 válida' })
-    .optional(),
-  handoffNote: z.string().optional(),
-  source: z
-    .string()
-    .trim()
-    .min(1)
-    .max(50, 'source no puede superar 50 caracteres')
-    .optional(),
-});
+export const createTaskSchema = z
+  .strictObject({
+    ...projectIdentifierFields,
+    title: z
+      .string()
+      .trim()
+      .min(1, 'El título no puede estar vacío')
+      .max(300, 'El título no puede superar 300 caracteres'),
+    description: z.string().optional(),
+    status: z.enum(TASK_STATUSES).optional(),
+    priority: z.enum(PRIORITIES).optional(),
+    assignedTo: z
+      .string()
+      .trim()
+      .min(1)
+      .max(100, 'assignedTo no puede superar 100 caracteres')
+      .optional(),
+    estimatedHours: z
+      .number()
+      .nonnegative()
+      .max(9999.99, 'estimatedHours no puede superar 9999.99')
+      .optional(),
+    dueDate: z
+      .string()
+      .datetime({ message: 'dueDate debe ser una fecha ISO-8601 válida' })
+      .optional(),
+    handoffNote: z.string().optional(),
+    source: z
+      .string()
+      .trim()
+      .min(1)
+      .max(50, 'source no puede superar 50 caracteres')
+      .optional(),
+  })
+  .refine(exactlyOneOf('projectId', 'projectKey'), {
+    message: PROJECT_FILTER_MESSAGE,
+    path: ['projectId'],
+  });
 
 export const updateTaskSchema = z
   .strictObject({
@@ -94,19 +114,9 @@ export const deleteTaskSchema = z
     path: ['id'],
   });
 
-export const PROJECT_FILTER_MESSAGE =
-  'Indica `projectId` (UUID) o `projectKey` (ej. MCP), pero no ambos a la vez.';
-
 export const listTasksSchema = z
   .strictObject({
-    projectId: z.uuid().optional().describe('UUID interno del proyecto.'),
-    projectKey: z
-      .string()
-      .trim()
-      .min(1)
-      .max(8)
-      .optional()
-      .describe('Prefijo legible del proyecto, ej. MCP (máximo 8 caracteres).'),
+    ...projectIdentifierFields,
     status: z.enum(TASK_STATUSES).optional(),
     priority: z.enum(PRIORITIES).optional(),
     assignedTo: z.string().trim().min(1).max(100).optional(),

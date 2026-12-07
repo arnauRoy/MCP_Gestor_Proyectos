@@ -49,8 +49,9 @@ export type CreateTaskInput = Omit<
   | 'updatedAt'
   | 'deletedAt'
 > & {
-  projectId: string;//obliga a que tenga un project id
-  source?: string |undefined;//opcional
+  projectId?: string | undefined; // UUID interno (opcional si se usa projectKey)
+  projectKey?: string | undefined; // Prefijo legible (opcional si se usa projectId)
+  source?: string | undefined; // opcional
 };
 
 /**
@@ -107,15 +108,39 @@ export async function createTask(
   if (title.length === 0) {
     throw new ValidationError('El título de la tarea no puede estar vacío');
   }
+
+  // El cliente puede identificar el proyecto por UUID (`projectId`) o por su
+  // prefijo legible (`projectKey`), pero no ambos. Resolvemos aquí el UUID para
+  // que la transacción trabaje siempre con un identificador inequívoco.
+  const { projectKey, ...rest } = input;
+
+  if (rest.projectId !== undefined && projectKey !== undefined) {
+    throw new ValidationError(
+      'Indica `projectId` o `projectKey`, pero no ambos a la vez.',
+    );
+  }
+
+  let projectId = rest.projectId;
+
+  if (projectId === undefined) {
+    if (projectKey === undefined) {
+      throw new ValidationError(
+        'Indica `projectId` (UUID) o `projectKey` (ej. MCP).',
+      );
+    }
+
+    projectId = (await getProjectByPrefix(projectKey)).id;
+  }
+
   try {
     return await db.transaction(async (tx) => {
       // 1) Validar el proyecto antes de insertar: un NotFoundError de dominio
       //    es más útil que el error opaco de la FK.
-      const project = await findProjectById(input.projectId, tx);
+      const project = await findProjectById(projectId, tx);
 
       if (project === null) {
         throw new NotFoundError(
-          `Proyecto con id: ${input.projectId} no encontrado`,
+          `Proyecto con id: ${projectId} no encontrado`,
         );
       }
 
@@ -126,7 +151,7 @@ export async function createTask(
 
       const created = await createTaskRepo(
         {
-          ...input,
+          ...rest,
           // Persistimos el título ya normalizado (trim), no el original.
           title,
           projectId: project.id,
@@ -157,7 +182,7 @@ export async function createTask(
   } catch (error) {
     if (isUniqueViolation(error)) {//comrpueba si el error es por duplicados de Unique
       throw new ValidationError(
-        `No se pudo crear la tarea: la clave o el número de tarea ya existe en el proyecto ${input.projectId} (conflicto de concurrencia al asignar el número)`,
+        `No se pudo crear la tarea: la clave o el número de tarea ya existe en el proyecto ${projectId} (conflicto de concurrencia al asignar el número)`,
       );
     }
 

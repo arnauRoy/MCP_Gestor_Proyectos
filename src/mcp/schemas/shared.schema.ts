@@ -7,7 +7,7 @@ import { ValidationError } from '../../domain/errors.js';
  * de `type: ["string", "null"]` en clientes MCP basados en OpenAPI/Gemini.
  */
 export function nullable<T extends z.ZodType>(schema: T) {
-  return z.union([schema, z.null()]);
+  return z.union([schema, z.null()]);//o acepta el schema con su validacion o es null otro valor no
 }
 
 /** Campo estándar de bloqueo optimista para tools de escritura. */
@@ -24,7 +24,7 @@ export function expectedVersionField(readToolName: string) {
  * (ej. `id` o `keyPrefix`, `id` o `shortKey`).
  */
 export function exactlyOneOf<A extends string, B extends string>(
-  keyA: A,
+  keyA: A,//Recibe dos valores y donde solo uno puede ser diferente de undefined
   keyB: B,
 ) {
   return (value: Partial<Record<A | B, unknown>>): boolean =>
@@ -35,8 +35,6 @@ export function exactlyOneOf<A extends string, B extends string>(
  * Extrae el identificador presente tras validar con `exactlyOneOf`.
  * Elimina el uso de `!` (non-null assertion) en los handlers.
  */
-
-
 export function pickIdentifier(
   primary: string | undefined,
   secondary: string | undefined,
