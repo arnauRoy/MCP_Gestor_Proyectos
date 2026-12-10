@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import{
-    exactlyOneOf,
-    expectedVersionField,
-    nullable,
-    pickIdentifier,
-} from '../../../src/mcp/schemas/shared.schema.js'
-
-import {z} from "zod";
-import { ValidationError } from '../../../src/domain/errors.js';
+import { z } from 'zod';
+import {
+  exactlyOneOf,
+  expectedVersionField,
+  nullable,
+  pickIdentifier,
+} from '../../../../mcp/schemas/shared.schema.js';
+import { ValidationError } from '../../../../domain/errors.js';
 
 describe('shared.schema',()=>{
     describe("nullable",()=>{
