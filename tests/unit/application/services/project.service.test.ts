@@ -13,7 +13,6 @@ import {
   ValidationError,
   VersionConflictError,
 } from '../../../../domain/errors.js';
-import { db } from '../../../../infrastructure/database/connection.js';
 import type {
   NewHistoryEntry,
   Project,
@@ -27,6 +26,13 @@ import {
   updateWithOptimisticLock,
 } from '../../../../infrastructure/repositories/project.repository.js';
 import { createHistoryRepo } from '../../../../infrastructure/repositories/history.repository.js';
+import {
+  ACTOR,
+  VALID_UUID,
+  TX,
+  transactionMock,
+  setupServiceMocks,
+} from './shared.js';
 
 /**
  * Tests de la lógica de negocio de proyectos.
@@ -34,6 +40,10 @@ import { createHistoryRepo } from '../../../../infrastructure/repositories/histo
  * Se mockean `db.transaction`, los repositorios y `createHistoryRepo`. NO se
  * mockea `isUniqueViolation`: se lanza un error real `{ code: '23505' }` para
  * comprobar la traducción a `ValidationError`.
+ *
+ * `ACTOR`, `VALID_UUID`, `TX`, `transactionMock`, `mockTransaction` y
+ * `setupServiceMocks` viven en `./shared.js` y se comparten con
+ * `task.service.test.ts`.
  */
 
 vi.mock('../../../../infrastructure/database/connection.js', () => ({
@@ -53,26 +63,6 @@ vi.mock('../../../../infrastructure/repositories/history.repository.js', () => (
   createHistoryRepo: vi.fn(),
 }));
 
-const ACTOR = {
-  actorType: 'AI_AGENT',
-  clientSource: 'test-client',
-  modelName: null,
-} as const;
-
-const VALID_UUID = '11111111-1111-4111-8111-111111111111';
-
-// Ejecutor falso compartido: la transacción real se sustituye por un objeto
-// vacío para verificar que los repositorios reciben el `tx` de la transacción.
-const TX = {};
-
-const transactionMock = db.transaction as unknown as ReturnType<typeof vi.fn>;
-
-function mockTransaction(): void {
-  transactionMock.mockImplementation(
-    async (callback: (tx: unknown) => Promise<unknown>) => callback(TX),
-  );
-}
-
 const BASE_PROJECT: Project = {
   id: VALID_UUID,
   keyPrefix: 'MCP',
@@ -90,8 +80,7 @@ function makeProject(overrides: Partial<Project> = {}): Project {
 }
 
 beforeEach(() => {
-  vi.resetAllMocks();
-  mockTransaction();
+  setupServiceMocks();
 });
 
 describe('project.service', () => {

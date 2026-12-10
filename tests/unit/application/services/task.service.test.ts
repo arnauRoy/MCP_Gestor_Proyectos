@@ -7,20 +7,19 @@ import {
   listTasks,
   softDeleteTask,
   updateTask,
-} from '../../../../application/services/task.service.js';
-import { getProjectByPrefix } from '../../../../application/services/project.service.js';
+} from '../../../../src/application/services/task.service.js';
+import { getProjectByPrefix } from '../../../../src/application/services/project.service.js';
 import {
   NotFoundError,
   ValidationError,
   VersionConflictError,
-} from '../../../../domain/errors.js';
-import { db } from '../../../../infrastructure/database/connection.js';
+} from '../../../../src/domain/errors.js';
 import type {
   NewHistoryEntry,
   Project,
   Task,
-} from '../../../../infrastructure/database/schema/index.js';
-import { findProjectById } from '../../../../infrastructure/repositories/project.repository.js';
+} from '../../../../src/infrastructure/database/schema/index.js';
+import { findProjectById } from '../../../../src/infrastructure/repositories/project.repository.js';
 import {
   createTaskRepo,
   findTaskById,
@@ -29,8 +28,15 @@ import {
   getNextNumber,
   softDeleteWithOptimisticLock,
   updateWithOptimisticLock,
-} from '../../../../infrastructure/repositories/tasks.repository.js';
-import { createHistoryRepo } from '../../../../infrastructure/repositories/history.repository.js';
+} from '../../../../src/infrastructure/repositories/tasks.repository.js';
+import { createHistoryRepo } from '../../../../src/infrastructure/repositories/history.repository.js';
+import {
+  ACTOR,
+  VALID_UUID,
+  TX,
+  transactionMock,
+  setupServiceMocks,
+} from './shared.js';
 
 /**
  * Tests de la lógica de negocio de tareas.
@@ -38,6 +44,10 @@ import { createHistoryRepo } from '../../../../infrastructure/repositories/histo
  * Se mockean `db.transaction`, los repositorios y la resolución de proyecto por
  * prefijo (`getProjectByPrefix`). `isUniqueViolation` se deja real: los tests
  * lanzan `{ code: '23505' }` para comprobar la traducción a `ValidationError`.
+ *
+ * `ACTOR`, `VALID_UUID`, `TX`, `transactionMock`, `mockTransaction` y
+ * `setupServiceMocks` viven en `./shared.js` y se comparten con
+ * `project.service.test.ts`.
  */
 
 vi.mock('../../../../infrastructure/database/connection.js', () => ({
@@ -66,24 +76,7 @@ vi.mock('../../../../application/services/project.service.js', () => ({
   getProjectByPrefix: vi.fn(),
 }));
 
-const ACTOR = {
-  actorType: 'AI_AGENT',
-  clientSource: 'test-client',
-  modelName: null,
-} as const;
-
-const TASK_UUID = '11111111-1111-4111-8111-111111111111';
 const PROJECT_UUID = '22222222-2222-4222-8222-222222222222';
-
-const TX = {};
-
-const transactionMock = db.transaction as unknown as ReturnType<typeof vi.fn>;
-
-function mockTransaction(): void {
-  transactionMock.mockImplementation(
-    async (callback: (tx: unknown) => Promise<unknown>) => callback(TX),
-  );
-}
 
 const PROJECT: Project = {
   id: PROJECT_UUID,
@@ -98,7 +91,7 @@ const PROJECT: Project = {
 };
 
 const BASE_TASK: Task = {
-  id: TASK_UUID,
+  id: VALID_UUID,
   projectId: PROJECT_UUID,
   shortKey: 'MCP-1',
   taskNumber: 1,
@@ -124,8 +117,7 @@ function makeTask(overrides: Partial<Task> = {}): Task {
 }
 
 beforeEach(() => {
-  vi.resetAllMocks();
-  mockTransaction();
+  setupServiceMocks();
 });
 
 describe('task.service', () => {
@@ -171,7 +163,7 @@ describe('task.service', () => {
 
     it('crea la tarea con shortKey PREFIX-N, source fallback e historial CREATED', async () => {
       const created = makeTask({
-        id: TASK_UUID,
+        id: VALID_UUID,
         taskNumber: 7,
         shortKey: 'MCP-7',
         title: 'Hola',
@@ -231,7 +223,7 @@ describe('task.service', () => {
     it('lanza NotFoundError si no existe', async () => {
       vi.mocked(findTaskById).mockResolvedValue(null);
 
-      await expect(getTaskById(TASK_UUID)).rejects.toBeInstanceOf(
+      await expect(getTaskById(VALID_UUID)).rejects.toBeInstanceOf(
         NotFoundError,
       );
     });
@@ -240,7 +232,7 @@ describe('task.service', () => {
       const task = makeTask();
       vi.mocked(findTaskById).mockResolvedValue(task);
 
-      await expect(getTaskById(TASK_UUID)).resolves.toBe(task);
+      await expect(getTaskById(VALID_UUID)).resolves.toBe(task);
     });
   });
 
@@ -265,7 +257,7 @@ describe('task.service', () => {
   describe('updateTask', () => {
     it('rechaza una actualización sin campos definidos', async () => {
       await expect(
-        updateTask(TASK_UUID, 2, {}, ACTOR),
+        updateTask(VALID_UUID, 2, {}, ACTOR),
       ).rejects.toBeInstanceOf(ValidationError);
 
       expect(transactionMock).not.toHaveBeenCalled();
@@ -273,7 +265,7 @@ describe('task.service', () => {
 
     it('rechaza un título vacío tras trim', async () => {
       await expect(
-        updateTask(TASK_UUID, 2, { title: '   ' }, ACTOR),
+        updateTask(VALID_UUID, 2, { title: '   ' }, ACTOR),
       ).rejects.toBeInstanceOf(ValidationError);
 
       expect(transactionMock).not.toHaveBeenCalled();
@@ -283,7 +275,7 @@ describe('task.service', () => {
       vi.mocked(findTaskById).mockResolvedValue(null);
 
       await expect(
-        updateTask(TASK_UUID, 2, { title: 'Nuevo' }, ACTOR),
+        updateTask(VALID_UUID, 2, { title: 'Nuevo' }, ACTOR),
       ).rejects.toBeInstanceOf(NotFoundError);
     });
 
@@ -294,7 +286,7 @@ describe('task.service', () => {
       vi.mocked(updateWithOptimisticLock).mockResolvedValue(null);
 
       await expect(
-        updateTask(TASK_UUID, 2, { title: 'Nuevo' }, ACTOR),
+        updateTask(VALID_UUID, 2, { title: 'Nuevo' }, ACTOR),
       ).rejects.toBeInstanceOf(VersionConflictError);
     });
 
@@ -306,7 +298,7 @@ describe('task.service', () => {
       vi.mocked(createHistoryRepo).mockResolvedValue({} as never);
 
       const result = await updateTask(
-        TASK_UUID,
+        VALID_UUID,
         2,
         { title: '  Nuevo título  ' },
         ACTOR,
@@ -339,7 +331,7 @@ describe('task.service', () => {
       vi.mocked(findTaskById).mockResolvedValue(null);
 
       await expect(
-        softDeleteTask(TASK_UUID, 2, ACTOR),
+        softDeleteTask(VALID_UUID, 2, ACTOR),
       ).rejects.toBeInstanceOf(NotFoundError);
     });
 
@@ -350,7 +342,7 @@ describe('task.service', () => {
       vi.mocked(softDeleteWithOptimisticLock).mockResolvedValue(null);
 
       await expect(
-        softDeleteTask(TASK_UUID, 2, ACTOR),
+        softDeleteTask(VALID_UUID, 2, ACTOR),
       ).rejects.toBeInstanceOf(VersionConflictError);
     });
 
@@ -364,7 +356,7 @@ describe('task.service', () => {
       vi.mocked(softDeleteWithOptimisticLock).mockResolvedValue(deleted);
       vi.mocked(createHistoryRepo).mockResolvedValue({} as never);
 
-      const result = await softDeleteTask(TASK_UUID, 2, ACTOR);
+      const result = await softDeleteTask(VALID_UUID, 2, ACTOR);
 
       expect(result).toBe(deleted);
       expect(softDeleteWithOptimisticLock).toHaveBeenCalledWith(

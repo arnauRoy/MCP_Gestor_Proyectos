@@ -1,6 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 import {
   createTask,
@@ -9,15 +7,22 @@ import {
   listTasks,
   softDeleteTask,
   updateTask,
-} from '../../../../application/services/task.service.js';
-import { ValidationError } from '../../../../domain/errors.js';
-import type { Task } from '../../../../infrastructure/database/schema/index.js';
-import { getActorContext } from '../../../../mcp/context.js';
+} from '../../../../src/application/services/task.service.js';
+import { ValidationError } from '../../../../src/domain/errors.js';
+import type { Task } from '../../../../src/infrastructure/database/schema/index.js';
+import { getActorContext } from '../../../../src/mcp/context.js';
 import {
   formatTask,
   formatTaskList,
-} from '../../../../mcp/format/task.format.js';
-import { registerTasksTools } from '../../../../mcp/tools/tasks.tools.js';
+} from '../../../../src/mcp/format/task.format.js';
+import { registerTasksTools } from '../../../../src/mcp/tools/tasks.tools.js';
+import {
+  createFakeServer,
+  getText,
+  type ToolHandler,
+  ACTOR,
+  VALID_UUID,
+} from './shared.js';
 
 /**
  * Tests de la capa MCP de tareas.
@@ -25,6 +30,9 @@ import { registerTasksTools } from '../../../../mcp/tools/tasks.tools.js';
  * Mismo criterio que `projects.tools.test.ts`: servicios, contexto y
  * formateadores mockeados; `runTool` real para comprobar la traducción de
  * errores de dominio a `CallToolResult`.
+ *
+ * `createFakeServer`, `getText`, `ToolHandler`, `ACTOR` y `VALID_UUID`
+ * viven en `./shared.js` y se comparten con `projects.tools.test.ts`.
  */
 
 vi.mock('../../../../application/services/task.service.js', () => ({
@@ -49,13 +57,6 @@ vi.mock('../../../../mcp/format/task.format.js', () => ({
   formatTaskList: vi.fn(() => 'TASK_LIST_FORMATTED'),
 }));
 
-const ACTOR = {
-  actorType: 'AI_AGENT',
-  clientSource: 'test-client',
-  modelName: null,
-} as const;
-
-const VALID_UUID = '11111111-1111-4111-8111-111111111111';
 const PROJECT_UUID = '22222222-2222-4222-8222-222222222222';
 
 const TASK_FIXTURE: Task = {
@@ -79,33 +80,6 @@ const TASK_FIXTURE: Task = {
   updatedAt: new Date('2026-01-02T00:00:00.000Z'),
   deletedAt: null,
 };
-
-type ToolHandler = (input: unknown) => Promise<CallToolResult>;
-
-function createFakeServer(): {
-  server: McpServer;
-  tools: Map<string, ToolHandler>;
-} {
-  const tools = new Map<string, ToolHandler>();
-
-  const fakeServer = {
-    registerTool: (name: string, _config: unknown, handler: ToolHandler) => {
-      tools.set(name, handler);
-    },
-  } as unknown as McpServer;
-
-  return { server: fakeServer, tools };
-}
-
-function getText(result: CallToolResult): string {
-  const block = result.content[0];
-
-  if (block === undefined || block.type !== 'text') {
-    throw new Error('La respuesta de la tool no contiene un bloque de texto');
-  }
-
-  return block.text;
-}
 
 describe('tasks.tools', () => {
   let handlers: Map<string, ToolHandler>;
