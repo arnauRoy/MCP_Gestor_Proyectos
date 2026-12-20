@@ -39,7 +39,7 @@ import {
  */
 
 /*Los mock impiden que las funciones lleguen a ejecutarse realmente solo controla cuantas veces se llamaron y los argumentos*/
-vi.mock('../../../../application/services/project.service.js', () => ({
+vi.mock('../../../../src/application/services/project.service.js', () => ({
   createProject: vi.fn(),
   getProjectById: vi.fn(),
   getProjectByPrefix: vi.fn(),
@@ -48,7 +48,7 @@ vi.mock('../../../../application/services/project.service.js', () => ({
   listProjects: vi.fn(),
 }));
 
-vi.mock('../../../../mcp/context.js', () => ({
+vi.mock('../../../../src/mcp/context.js', () => ({
   getActorContext: vi.fn(() => ({
     actorType: 'AI_AGENT',
     clientSource: 'test-client',
@@ -56,7 +56,7 @@ vi.mock('../../../../mcp/context.js', () => ({
   })),
 }));
 
-vi.mock('../../../../mcp/format/project.format.js', () => ({
+vi.mock('../../../../src/mcp/format/project.format.js', () => ({
   formatProject: vi.fn(() => 'PROJECT_FORMATTED'),
   formatProjectList: vi.fn(() => 'PROJECT_LIST_FORMATTED'),
 }));

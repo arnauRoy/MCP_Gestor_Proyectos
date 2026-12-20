@@ -5,7 +5,7 @@ import {
   NotFoundError,
   ValidationError,
   VersionConflictError,
-} from '../../../domain/errors.js';
+} from '../../../src/domain/errors.js';
 
 /**
  * Tests de los errores de dominio: código, `name` e identidad de clase.

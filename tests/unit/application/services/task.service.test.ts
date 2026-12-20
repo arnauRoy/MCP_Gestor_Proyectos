@@ -50,11 +50,11 @@ import {
  * `project.service.test.ts`.
  */
 
-vi.mock('../../../../infrastructure/database/connection.js', () => ({
+vi.mock('../../../../src/infrastructure/database/connection.js', () => ({
   db: { transaction: vi.fn() },
 }));
 
-vi.mock('../../../../infrastructure/repositories/tasks.repository.js', () => ({
+vi.mock('../../../../src/infrastructure/repositories/tasks.repository.js', () => ({
   createTaskRepo: vi.fn(),
   findTaskById: vi.fn(),
   findTaskByKey: vi.fn(),
@@ -64,15 +64,15 @@ vi.mock('../../../../infrastructure/repositories/tasks.repository.js', () => ({
   findTasks: vi.fn(),
 }));
 
-vi.mock('../../../../infrastructure/repositories/project.repository.js', () => ({
+vi.mock('../../../../src/infrastructure/repositories/project.repository.js', () => ({
   findProjectById: vi.fn(),
 }));
 
-vi.mock('../../../../infrastructure/repositories/history.repository.js', () => ({
+vi.mock('../../../../src/infrastructure/repositories/history.repository.js', () => ({
   createHistoryRepo: vi.fn(),
 }));
 
-vi.mock('../../../../application/services/project.service.js', () => ({
+vi.mock('../../../../src/application/services/project.service.js', () => ({
   getProjectByPrefix: vi.fn(),
 }));
 

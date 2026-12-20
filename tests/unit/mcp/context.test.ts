@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { getActorContext } from '../../../mcp/context.js';
+import { getActorContext } from '../../../src/mcp/context.js';
 
 /**
  * Tests de `getActorContext`: lee variables de entorno inyectadas por el

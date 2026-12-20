@@ -2,8 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createTask,
-  getTaskById,
-  getTaskByKey,
+  getTaskWithCommentsAndHistory,
   listTasks,
   softDeleteTask,
   updateTask,
@@ -35,16 +34,15 @@ import {
  * viven en `./shared.js` y se comparten con `projects.tools.test.ts`.
  */
 
-vi.mock('../../../../application/services/task.service.js', () => ({
+vi.mock('../../../../src/application/services/task.service.js', () => ({
   createTask: vi.fn(),
-  getTaskById: vi.fn(),
-  getTaskByKey: vi.fn(),
+  getTaskWithCommentsAndHistory: vi.fn(),
   softDeleteTask: vi.fn(),
   listTasks: vi.fn(),
   updateTask: vi.fn(),
 }));
 
-vi.mock('../../../../mcp/context.js', () => ({
+vi.mock('../../../../src/mcp/context.js', () => ({
   getActorContext: vi.fn(() => ({
     actorType: 'AI_AGENT',
     clientSource: 'test-client',
@@ -52,7 +50,7 @@ vi.mock('../../../../mcp/context.js', () => ({
   })),
 }));
 
-vi.mock('../../../../mcp/format/task.format.js', () => ({
+vi.mock('../../../../src/mcp/format/task.format.js', () => ({
   formatTask: vi.fn(() => 'TASK_FORMATTED'),
   formatTaskList: vi.fn(() => 'TASK_LIST_FORMATTED'),
 }));
@@ -194,25 +192,37 @@ describe('tasks.tools', () => {
   });
 
   describe('get_task', () => {
-    it('busca por id con getTaskById', async () => {
-      vi.mocked(getTaskById).mockResolvedValue(TASK_FIXTURE);
+    it('delega en getTaskWithCommentsAndHistory pasando el id', async () => {
+      vi.mocked(getTaskWithCommentsAndHistory).mockResolvedValue({
+        task: TASK_FIXTURE,
+        comments: [],
+        history: [],
+      });
 
       const handler = handlers.get('get_task');
       const result = await handler!({ id: VALID_UUID });
 
-      expect(getTaskById).toHaveBeenCalledWith(VALID_UUID);
-      expect(getTaskByKey).not.toHaveBeenCalled();
+      expect(getTaskWithCommentsAndHistory).toHaveBeenCalledWith(
+        VALID_UUID,
+        ACTOR,
+      );
       expect(getText(result)).toBe('TASK_FORMATTED');
     });
 
-    it('busca por shortKey con getTaskByKey', async () => {
-      vi.mocked(getTaskByKey).mockResolvedValue(TASK_FIXTURE);
+    it('delega en getTaskWithCommentsAndHistory pasando el shortKey', async () => {
+      vi.mocked(getTaskWithCommentsAndHistory).mockResolvedValue({
+        task: TASK_FIXTURE,
+        comments: [],
+        history: [],
+      });
 
       const handler = handlers.get('get_task');
       const result = await handler!({ shortKey: 'MCP-1' });
 
-      expect(getTaskByKey).toHaveBeenCalledWith('MCP-1');
-      expect(getTaskById).not.toHaveBeenCalled();
+      expect(getTaskWithCommentsAndHistory).toHaveBeenCalledWith(
+        'MCP-1',
+        ACTOR,
+      );
       expect(getText(result)).toBe('TASK_FORMATTED');
     });
 
@@ -222,8 +232,7 @@ describe('tasks.tools', () => {
 
       expect(result.isError).toBe(true);
       expect(getText(result)).toContain('[VALIDATION_ERROR]');
-      expect(getTaskById).not.toHaveBeenCalled();
-      expect(getTaskByKey).not.toHaveBeenCalled();
+      expect(getTaskWithCommentsAndHistory).not.toHaveBeenCalled();
     });
   });
 

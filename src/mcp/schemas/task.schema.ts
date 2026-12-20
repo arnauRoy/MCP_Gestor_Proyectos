@@ -114,6 +114,16 @@ export const deleteTaskSchema = z
     path: ['id'],
   });
 
+export const restoreTaskSchema = z
+  .strictObject({
+    ...identifierFields,
+    expectedVersion:expectedVersionField("restore_task"),
+  })
+  .refine(exactlyOneOf('id','shortKey'), {
+    message: IDENTIFIER_MESSAGE,
+    path: ['id'],
+  });
+
 export const listTasksSchema = z
   .strictObject({
     ...projectIdentifierFields,
@@ -129,3 +139,30 @@ export const listTasksSchema = z
       path: ['projectId'],
     },
   );
+
+export const searchTasksSchema = z.strictObject({
+  query: z
+    .string()
+    .trim()
+    .min(1, 'La consulta de búsqueda no puede estar vacía')
+    .describe('Texto a buscar en título y descripción de las tareas (búsqueda full-text en español).'),
+  ...projectIdentifierFields,
+  limit: z.number().int().min(1).max(50).optional(),
+}).refine(
+  (v) => !(v.projectId !== undefined && v.projectKey !== undefined),
+  {
+    message: PROJECT_FILTER_MESSAGE,
+    path: ['projectId'],
+  },
+);
+
+export const getNextTasksSchema = z.strictObject({
+  ...projectIdentifierFields,
+  limit: z.number().int().min(1).max(50).optional(),
+}).refine(
+  (v) => !(v.projectId !== undefined && v.projectKey !== undefined),
+  {
+    message: PROJECT_FILTER_MESSAGE,
+    path: ['projectId'],
+  },
+);

@@ -7,16 +7,16 @@ import {
   listProjects,
   softDeleteProject,
   updateProject,
-} from '../../../../application/services/project.service.js';
+} from '../../../../src/application/services/project.service.js';
 import {
   NotFoundError,
   ValidationError,
   VersionConflictError,
-} from '../../../../domain/errors.js';
+} from '../../../../src/domain/errors.js';
 import type {
   NewHistoryEntry,
   Project,
-} from '../../../../infrastructure/database/schema/index.js';
+} from '../../../../src/infrastructure/database/schema/index.js';
 import {
   createProjectRepo,
   findProjectById,
@@ -24,8 +24,8 @@ import {
   findProjects,
   softDeleteWithOptimisticLock,
   updateWithOptimisticLock,
-} from '../../../../infrastructure/repositories/project.repository.js';
-import { createHistoryRepo } from '../../../../infrastructure/repositories/history.repository.js';
+} from '../../../../src/infrastructure/repositories/project.repository.js';
+import { createHistoryRepo } from '../../../../src/infrastructure/repositories/history.repository.js';
 import {
   ACTOR,
   VALID_UUID,
@@ -46,11 +46,11 @@ import {
  * `task.service.test.ts`.
  */
 
-vi.mock('../../../../infrastructure/database/connection.js', () => ({
+vi.mock('../../../../src/infrastructure/database/connection.js', () => ({
   db: { transaction: vi.fn() },
 }));
 
-vi.mock('../../../../infrastructure/repositories/project.repository.js', () => ({
+vi.mock('../../../../src/infrastructure/repositories/project.repository.js', () => ({
   createProjectRepo: vi.fn(),
   findProjectById: vi.fn(),
   findProjectByPrefix: vi.fn(),
@@ -59,7 +59,7 @@ vi.mock('../../../../infrastructure/repositories/project.repository.js', () => (
   softDeleteWithOptimisticLock: vi.fn(),
 }));
 
-vi.mock('../../../../infrastructure/repositories/history.repository.js', () => ({
+vi.mock('../../../../src/infrastructure/repositories/history.repository.js', () => ({
   createHistoryRepo: vi.fn(),
 }));
 

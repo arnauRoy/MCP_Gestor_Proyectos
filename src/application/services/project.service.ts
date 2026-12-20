@@ -1,14 +1,21 @@
+import { and, asc, count, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import { db } from '../../infrastructure/database/connection.js';
 import {
+  type HistoryEntry,
   type NewHistoryEntry,
   type Project,
   type NewProject,
 } from '../../infrastructure/database/schema/index.js';
+import { tasks } from '../../infrastructure/database/schema/index.js';
+import { history } from '../../infrastructure/database/schema/index.js';
 import {
   createProjectRepo,
   findProjectById,
+  findProjectByIdIncludingDeleted,
   findProjectByPrefix,
+  findProjectByPrefixIncludingDeleted,
   findProjects,
+  restoreWithOptimisticLock,
   updateWithOptimisticLock,
   softDeleteWithOptimisticLock,
   type ProjectUpdateChanges,
@@ -16,8 +23,9 @@ import {
 } from '../../infrastructure/repositories/project.repository.js';
 import { NotFoundError, ValidationError, VersionConflictError } from '../../domain/errors.js';
 import type { ActorContext } from '../../domain/types.js';
+import type { TaskStatus } from '../../domain/enums.js';
 
-import {createHistoryRepo} from '../../infrastructure/repositories/history.repository.js'
+import { createHistoryRepo } from '../../infrastructure/repositories/history.repository.js';
 import { isUniqueViolation } from '../../infrastructure/database/errors.js';
 import type { DbExecutor } from '../../infrastructure/repositories/types.js';
 
@@ -208,6 +216,158 @@ export async function softDeleteProject(idOrKey:string,expectedVersion:number, a
     await createHistoryRepo(newHistory,tx)
 
     return deletedProject;
+
+  })
+  
+}
+
+export async function restoreProject(idOrKey:string,expectedVersion:number, actor:ActorContext):Promise<Project> {
+
+  return db.transaction(async (tx)=>{
+
+    const existing = UUID_REGEX.test(idOrKey.trim())
+      ? await findProjectByIdIncludingDeleted(idOrKey.trim(), tx)
+      : await findProjectByPrefixIncludingDeleted(idOrKey.trim().toUpperCase(), tx);
+
+    if(!existing){
+      throw new NotFoundError(`Proyecto no encontrado: ${idOrKey}`);
+    }
+
+    if(existing.deletedAt === null){
+      throw new ValidationError(`El proyecto ${existing.keyPrefix} no está borrado lógicamente; no se puede restaurar.`);
+    }
+
+    const restoredProject= await restoreWithOptimisticLock(existing.id,expectedVersion,tx);
+
+    if(!restoredProject){
+      const currentProject= await findProjectByIdIncludingDeleted(existing.id, tx);
+
+      if(!currentProject){
+        throw new NotFoundError(`Proyecto con id: ${existing.id} no encontrado`);
+      }
+
+      throw new VersionConflictError(`La version: ${expectedVersion} no coincide con la version del proyecto: ${currentProject.version}`);
+    }
+
+    const newHistory: NewHistoryEntry={
+      entityType: 'PROJECT',
+      entityId: restoredProject.id,
+      entityKey: restoredProject.keyPrefix,
+      actorType: actor.actorType,
+      clientSource: actor.clientSource,
+      modelName: actor.modelName ?? null,
+      action: 'RESTORED',
+      summary: `Proyecto ${restoredProject.keyPrefix} (${restoredProject.name}) restaurado`,
+    };
+    
+    await createHistoryRepo(newHistory,tx)
+
+    return restoredProject;
+
+  })
+  
+}
+
+export type ProjectContext = {
+  project: Project;
+  taskCounts: Record<TaskStatus, number>;
+  lastHandoffNote: string | null;
+  blockedTasks: typeof tasks.$inferSelect[];
+  recentHistory: HistoryEntry[];
+};
+
+export async function getProjectContext(idOrKey: string, _actor: ActorContext): Promise<ProjectContext> {
+
+  return db.transaction(async (tx)=>{
+
+    // 1) Resolver el proyecto (debe existir; puede estar borrado o no).
+    const project = UUID_REGEX.test(idOrKey.trim())
+      ? await findProjectByIdIncludingDeleted(idOrKey.trim(), tx)
+      : await findProjectByPrefixIncludingDeleted(idOrKey.trim().toUpperCase(), tx);
+
+    if(!project){
+      throw new NotFoundError(`Proyecto no encontrado: ${idOrKey}`);
+    }
+
+    // 2) Conteos de tareas por estado (solo activas, no borradas).
+    const rows = await tx
+      .select({
+        status: tasks.status,
+        count: count(),
+      })
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.projectId, project.id),
+          isNull(tasks.deletedAt),
+        ),
+      )
+      .groupBy(tasks.status);
+
+    const taskCounts: Record<TaskStatus, number> = {
+      BACKLOG: 0,
+      TODO: 0,
+      IN_PROGRESS: 0,
+      BLOCKED: 0,
+      IN_REVIEW: 0,
+      DONE: 0,
+      CANCELLED: 0,
+    };
+
+    for (const row of rows) {
+      taskCounts[row.status] = Number(row.count);
+    }
+
+    // 3) Última handoffNote entre las tareas del proyecto (más reciente primero).
+    const [lastHandoffRow] = await tx
+      .select({ handoffNote: tasks.handoffNote })
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.projectId, project.id),
+          isNull(tasks.deletedAt),
+          isNotNull(tasks.handoffNote),
+        ),
+      )
+      .orderBy(desc(tasks.updatedAt))
+      .limit(1);
+
+    const lastHandoffNote = lastHandoffRow?.handoffNote ?? null;
+
+    // 4) Tareas bloqueadas del proyecto.
+    const blockedTasks = await tx
+      .select()
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.projectId, project.id),
+          eq(tasks.status, 'BLOCKED'),
+          isNull(tasks.deletedAt),
+        ),
+      )
+      .orderBy(asc(tasks.createdAt))
+      .limit(10);
+
+    // 5) Historial reciente del proyecto (últimas 10 entradas).
+    const recentHistory = await tx
+      .select()
+      .from(history)
+      .where(
+        and(
+          eq(history.entityType, 'PROJECT'),
+          eq(history.entityId, project.id),
+        ),
+      )
+      .orderBy(desc(history.createdAt))
+      .limit(10);
+
+    return {
+      project,
+      taskCounts,
+      lastHandoffNote,
+      blockedTasks,
+      recentHistory,
+    };
 
   })
   

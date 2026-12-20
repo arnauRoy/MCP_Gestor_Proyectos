@@ -3,6 +3,8 @@ import {
   createProject,
   getProjectById,
   getProjectByPrefix,
+  getProjectContext,
+  restoreProject,
   softDeleteProject,
   updateProject,
   listProjects,
@@ -11,13 +13,15 @@ import { ValidationError } from '../../domain/errors.js';
 import type { ProjectUpdateChanges } from '../../infrastructure/repositories/project.repository.js';
 import { getActorContext } from '../context.js';
 import { runTool } from '../errors.js';
-import { formatProject, formatProjectList } from '../format/project.format.js';
+import { formatProject, formatProjectList, formatProjectContext } from '../format/project.format.js';
 import { 
   getProjectSchema, 
   createProjectSchema,
   updateProjectSchema,
   deleteProjectSchema,
   listProjectsSchema,
+  restoreProjectSchema,
+  getProjectContextSchema,
   NO_CHANGES_MESSAGE,
   IDENTIFIER_MESSAGE  
 } from '../schemas/project.schema.js';
@@ -147,7 +151,28 @@ export function registerProjectsTools(server: McpServer): void {
 
         return `Proyecto eliminado correctamente:\n${formatProject(deleted)}`;
       }),
-      
+       
+  );
+
+  server.registerTool(
+    'restore_project',
+    {
+      description:
+        'Restaura un proyecto eliminado lógicamente. Identifícalo con `id` (UUID) o `keyPrefix` (ej. MCP), exactamente uno; son excluyentes. Requiere `expectedVersion`, que viene de `get_project`, para evitar restaurar sobre cambios concurrentes. Solo se puede restaurar si el proyecto está borrado lógicamente.',
+      inputSchema: restoreProjectSchema,
+    },
+    (input) =>
+      runTool(async () => {
+        const identifier=pickIdentifier(input.id,input.keyPrefix,IDENTIFIER_MESSAGE);
+        const restored = await restoreProject(
+          identifier,
+          input.expectedVersion,
+          getActorContext(),
+        );
+
+        return `Proyecto restaurado correctamente:\n${formatProject(restored)}`;
+      }),
+       
   );
 
   server.registerTool(
@@ -165,5 +190,21 @@ export function registerProjectsTools(server: McpServer): void {
       }),
       
   );
-  
+
+  server.registerTool(
+    'get_project_context',
+    {
+      description:
+        'Devuelve el contexto completo de un proyecto: conteo de tareas por estado, última nota de relevo, tareas bloqueadas y historial reciente. Identifícalo con `id` (UUID) o `keyPrefix` (ej. MCP), exactamente uno; son excluyentes.',
+      inputSchema: getProjectContextSchema,
+    },
+    (input) =>
+      runTool(async () => {
+        const identifier=pickIdentifier(input.id,input.keyPrefix,IDENTIFIER_MESSAGE);
+        const context = await getProjectContext(identifier, getActorContext());
+
+        return formatProjectContext(context);
+      }),
+      
+  );
 }

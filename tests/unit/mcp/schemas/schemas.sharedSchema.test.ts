@@ -5,8 +5,8 @@ import {
   expectedVersionField,
   nullable,
   pickIdentifier,
-} from '../../../../mcp/schemas/shared.schema.js';
-import { ValidationError } from '../../../../domain/errors.js';
+} from '../../../../src/mcp/schemas/shared.schema.js';
+import { ValidationError } from '../../../../src/domain/errors.js';
 
 describe('shared.schema',()=>{
     describe("nullable",()=>{

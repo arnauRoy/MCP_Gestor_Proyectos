@@ -75,3 +75,32 @@ export const deleteProjectSchema = z
     message: IDENTIFIER_MESSAGE,
     path: ['id'],
   });
+
+export const restoreProjectSchema = z
+  .strictObject({
+    ...identifierFields,
+    expectedVersion: expectedVersionField("restore_project"),
+  })
+  .refine(exactlyOneOf('id', 'keyPrefix'), {
+    message: IDENTIFIER_MESSAGE,
+    path: ['id'],
+  });
+
+export const getProjectContextSchema = z.strictObject({
+    id: z
+      .uuid()
+      .optional()
+      .describe(
+        'UUID interno del proyecto. Es obligatorio indicar exactamente uno de `id` o `keyPrefix`.',
+      ),
+    keyPrefix: z
+      .string()
+      .trim()
+      .min(1)
+      .max(8)
+      .optional()
+      .describe('Prefijo legible del proyecto, ej. MCP.'),
+  }).refine(exactlyOneOf('id', 'keyPrefix'), {
+      message: IDENTIFIER_MESSAGE,
+      path: ['id'],
+    });

@@ -1,4 +1,4 @@
-import { and,asc, eq, isNull, sql } from 'drizzle-orm';//Para el filtrado de consultas
+import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm';//Para el filtrado de consultas
 import { db,} from '../database/connection.js';
 import { projects, type NewProject, type Project, type ProjectStatus } from '../database/schema/index.js';
 import { type DbExecutor } from './types.js';
@@ -132,4 +132,56 @@ export async function softDeleteWithOptimisticLock(
     .returning();
 
   return deleted ?? null;//null si la versión no coincide o ya estaba borrado
+}
+
+export async function findProjectByIdIncludingDeleted(
+  id: string,
+  executor: DbExecutor = db,
+): Promise<Project | null> {
+  const [project] = await executor
+    .select()
+    .from(projects)
+    .where(eq(projects.id, id))
+    .limit(1);
+
+  return project ?? null;
+}
+
+export async function findProjectByPrefixIncludingDeleted(
+  keyPrefix: string,
+  executor: DbExecutor = db,
+): Promise<Project | null> {
+  const prefixNormalized = keyPrefix.toUpperCase().trim();
+
+  const [project] = await executor
+    .select()
+    .from(projects)
+    .where(eq(projects.keyPrefix, prefixNormalized))
+    .limit(1);
+
+  return project ?? null;
+}
+
+export async function restoreWithOptimisticLock(
+  id: string,
+  expectedVersion: number,
+  executor: DbExecutor = db,
+): Promise<Project | null> {
+  const [restored] = await executor
+    .update(projects)
+    .set({
+      deletedAt: null,
+      version: sql`${projects.version} + 1`,//incremento directamente en la bd
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(projects.id, id),
+        eq(projects.version, expectedVersion),
+        isNotNull(projects.deletedAt),//solo restaurar si está borrado lógicamente
+      ),
+    )
+    .returning();
+
+  return restored ?? null;//null si la versión no coincide o no estaba borrado
 }

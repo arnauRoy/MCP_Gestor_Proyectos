@@ -1,8 +1,10 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   createTask,
-  getTaskById,
-  getTaskByKey,
+  getTaskWithCommentsAndHistory,
+  restoreTask,
+  searchTasks,
+  getNextTasks,
   softDeleteTask,
   listTasks,
   updateTask,
@@ -11,12 +13,16 @@ import { ValidationError } from '../../domain/errors.js';
 import type { TaskUpdateChanges } from '../../infrastructure/repositories/tasks.repository.js';
 import { getActorContext } from '../context.js';
 import { runTool } from '../errors.js';
-import { formatTask, formatTaskList } from '../format/task.format.js';
+import { formatTask, formatTaskList, formatSearchResults, formatNextTasks } from '../format/task.format.js';
+import { formatComment } from '../format/comment.format.js';
 import { pickIdentifier } from '../schemas/shared.schema.js';
 import { createTaskSchema, 
   updateTaskSchema, 
   deleteTaskSchema, 
   getTaskSchema,
+  restoreTaskSchema,
+  searchTasksSchema,
+  getNextTasksSchema,
   NO_CHANGES_MESSAGE,
   IDENTIFIER_MESSAGE,
   listTasksSchema
@@ -139,18 +145,31 @@ export function registerTasksTools(server: McpServer): void {
     },
     (input) =>
       runTool(async () => {
-        // Rama directa: sin consulta extra para resolver el identificador.
-        // El schema ya garantiza exactamente uno; el `if` evita el `!` y el
-        // `throw` es defensivo.
-        if (input.id !== undefined) {
-          return formatTask(await getTaskById(input.id));
-        }
+        const identifier = pickIdentifier(
+          input.id,
+          input.shortKey,
+          IDENTIFIER_MESSAGE,
+        );
+        const { task, comments, history } = await getTaskWithCommentsAndHistory(
+          identifier,
+          getActorContext(),
+        );
 
-        if (input.shortKey !== undefined) {
-          return formatTask(await getTaskByKey(input.shortKey));
-        }
+        const taskText = formatTask(task);
 
-        throw new ValidationError(IDENTIFIER_MESSAGE);
+        const commentsText =
+          comments.length > 0
+            ? `\n\nComentarios:\n${comments.map(formatComment).join('\n')}`
+            : '';
+
+        const historyText =
+          history.length > 0
+            ? `\n\nHistorial reciente:\n${history
+                .map((h) => `- ${h.createdAt} [${h.action}] ${h.summary}`)
+                .join('\n')}`
+            : '';
+
+        return taskText + commentsText + historyText;
       }),
   );
 
@@ -187,5 +206,70 @@ export function registerTasksTools(server: McpServer): void {
           return formatTaskList(tasks);
 
     }),
+  );
+
+  server.registerTool(
+    'restore_task',
+    {
+      description:
+        'Restaura una tarea eliminada lógicamente. Identifícala con `id` (UUID) o `shortKey` (ej. MCP-12), exactamente uno. Requiere `expectedVersion`, que viene de `get_task`, para evitar restaurar sobre cambios concurrentes. Solo se puede restaurar si la tarea está borrada lógicamente.',
+      inputSchema: restoreTaskSchema,
+    },
+    (input) =>
+      runTool(async () => {
+        const identifier=pickIdentifier(input.id,input.shortKey,IDENTIFIER_MESSAGE);
+        const restored = await restoreTask(
+          identifier,
+          input.expectedVersion,
+          getActorContext(),
+        );
+
+        return `Tarea restaurada correctamente:\n${formatTask(restored)}`;
+      }),
+  );
+
+  server.registerTool(
+    'search_tasks',
+    {
+      description:
+        'Busca tareas por texto en título y descripción (búsqueda full-text en español). `query` es obligatorio. Opcionalmente filtra por proyecto (`projectId` o `projectKey`, no ambos) y limita resultados (`limit`, por defecto 20, máximo 50). Devuelve la puntuación de relevancia de cada resultado.',
+      inputSchema: searchTasksSchema,
+    },
+    (input) =>
+      runTool(async () => {
+        const results = await searchTasks(
+          {
+            query: input.query,
+            projectId: input.projectId,
+            projectKey: input.projectKey,
+            limit: input.limit,
+          },
+          getActorContext(),
+        );
+
+        return formatSearchResults(results, input.query);
+      }),
+  );
+
+  server.registerTool(
+    'get_next_tasks',
+    {
+      description:
+        'Devuelve las tareas siguientes (accionables) ordenadas por prioridad (URGENT > HIGH > MEDIUM > LOW) y fecha de creación. Solo incluye estados TODO, IN_PROGRESS e IN_REVIEW, excluyendo borradas. Opcionalmente filtra por proyecto (`projectId` o `projectKey`, no ambos) y limita resultados (`limit`, por defecto 10, máximo 50).',
+      inputSchema: getNextTasksSchema,
+    },
+    (input) =>
+      runTool(async () => {
+        const tasks = await getNextTasks(
+          {
+            projectId: input.projectId,
+            projectKey: input.projectKey,
+            limit: input.limit,
+          },
+          getActorContext(),
+        );
+
+        return formatNextTasks(tasks);
+      }),
   );
 }

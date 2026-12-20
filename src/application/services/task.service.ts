@@ -1,20 +1,31 @@
 import { db } from '../../infrastructure/database/connection.js';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import {
+  type Comment,
+  type HistoryEntry,
   type NewHistoryEntry,
   type NewTask,
   type Task,
 } from '../../infrastructure/database/schema/index.js';
+import { tasks } from '../../infrastructure/database/schema/index.js';
 import { findProjectById } from '../../infrastructure/repositories/project.repository.js';
+import { findCommentsByTaskId } from '../../infrastructure/repositories/comment.repository.js';
+import { listByEntity } from '../../infrastructure/repositories/history.repository.js';
 import {
   createTaskRepo,
   findTaskById,
+  findTaskByIdIncludingDeleted,
   findTaskByKey,
+  findTaskByKeyIncludingDeleted,
   getNextNumber,
-  updateWithOptimisticLock,
+  restoreWithOptimisticLock,
+  searchTasksRepository,
   softDeleteWithOptimisticLock,
+  updateWithOptimisticLock,
   findTasks,
   type TaskUpdateChanges,
   type ListTasksFilters,
+  type TaskWithScore,
 } from '../../infrastructure/repositories/tasks.repository.js';
 import { createHistoryRepo } from '../../infrastructure/repositories/history.repository.js';
 import { NotFoundError, ValidationError, VersionConflictError } from '../../domain/errors.js';
@@ -82,6 +93,31 @@ export async function getTaskByKey(key: string): Promise<Task> {
   }
 
   return task;
+}
+
+/**
+ * Obtiene una tarea con sus comentarios y su historial reciente.
+ *
+ * Centraliza el acceso a repositorios de lectura (tarea, comentarios,
+ * historial) para que la capa MCP no importe repositorios directamente.
+ * El parámetro `actor` se mantiene por coherencia con el resto de servicios,
+ * aunque esta operación de lectura no lo usa.
+ */
+export async function getTaskWithCommentsAndHistory(
+  idOrKey: string,
+  _actor: ActorContext,
+): Promise<{ task: Task; comments: Comment[]; history: HistoryEntry[] }> {
+  const task = await resolveTask(idOrKey);
+
+  const comments = await findCommentsByTaskId(task.id);
+
+  const history = await listByEntity('TASK', task.id);
+
+  return {
+    task,
+    comments,
+    history: history.slice(0, 10),
+  };
 }
 
 /**
@@ -227,6 +263,97 @@ export async function listTasks(input:ListTasksInput={}):Promise<Task[]>{
 
 }
 
+export type SearchTasksInput = {
+  query: string;
+  projectId?: string | undefined;
+  projectKey?: string | undefined;
+  limit?: number | undefined;
+};
+
+const MAX_SEARCH_LIMIT = 50;
+const DEFAULT_SEARCH_LIMIT = 20;
+
+export async function searchTasks(input: SearchTasksInput, _actor: ActorContext): Promise<TaskWithScore[]> {
+
+  const { projectKey, ...rest } = input;
+
+  if (rest.projectId !== undefined && projectKey !== undefined) {
+    throw new ValidationError(
+      'Indica `projectId` o `projectKey`, pero no ambos a la vez.',
+    );
+  }
+
+  let resolvedProjectId = rest.projectId;
+
+  if (projectKey !== undefined && resolvedProjectId === undefined) {
+    const project = await getProjectByPrefix(projectKey);
+    resolvedProjectId = project.id;
+  }
+
+  const limit = Math.min(
+    Math.max(input.limit ?? DEFAULT_SEARCH_LIMIT, 1),
+    MAX_SEARCH_LIMIT,
+  );
+
+  return searchTasksRepository(input.query, resolvedProjectId, limit);
+}
+
+export type GetNextTasksInput = {
+  projectId?: string | undefined;
+  projectKey?: string | undefined;
+  limit?: number | undefined;
+};
+
+const MAX_NEXT_LIMIT = 50;
+const DEFAULT_NEXT_LIMIT = 10;
+
+export async function getNextTasks(input: GetNextTasksInput, _actor: ActorContext): Promise<Task[]> {
+
+  const { projectKey, ...rest } = input;
+
+  if (rest.projectId !== undefined && projectKey !== undefined) {
+    throw new ValidationError(
+      'Indica `projectId` o `projectKey`, pero no ambos a la vez.',
+    );
+  }
+
+  let resolvedProjectId = rest.projectId;
+
+  if (projectKey !== undefined && resolvedProjectId === undefined) {
+    const project = await getProjectByPrefix(projectKey);
+    resolvedProjectId = project.id;
+  }
+
+  const limit = Math.min(
+    Math.max(input.limit ?? DEFAULT_NEXT_LIMIT, 1),
+    MAX_NEXT_LIMIT,
+  );
+
+  // Orden de prioridad: URGENT > HIGH > MEDIUM > LOW.
+  const priorityOrder = sql`CASE ${tasks.priority}
+    WHEN 'URGENT' THEN 1
+    WHEN 'HIGH' THEN 2
+    WHEN 'MEDIUM' THEN 3
+    WHEN 'LOW' THEN 4
+    ELSE 5 END`;
+
+  const conditions = [
+    isNull(tasks.deletedAt),
+    sql`${tasks.status} IN ('TODO', 'IN_PROGRESS', 'IN_REVIEW')`,
+  ];
+
+  if (resolvedProjectId !== undefined) {
+    conditions.push(eq(tasks.projectId, resolvedProjectId));
+  }
+
+  return db
+    .select()
+    .from(tasks)
+    .where(and(...conditions))
+    .orderBy(priorityOrder, asc(tasks.createdAt))
+    .limit(limit);
+}
+
 
 export async function updateTask(idOrKey:string,expectedVersion:number,changes:TaskUpdateChanges, actor:ActorContext):Promise<Task> {
 
@@ -330,10 +457,57 @@ export async function softDeleteTask(idOrKey:string,expectedVersion:number, acto
   
 }
 
+export async function restoreTask(idOrKey:string,expectedVersion:number, actor:ActorContext):Promise<Task> {
+
+  return db.transaction(async (tx)=>{
+
+    const existing = UUID_REGEX.test(idOrKey.trim())
+      ? await findTaskByIdIncludingDeleted(idOrKey.trim(), tx)
+      : await findTaskByKeyIncludingDeleted(idOrKey.trim().toUpperCase(), tx);
+
+    if(!existing){
+      throw new NotFoundError(`Tarea no encontrada: ${idOrKey}`);
+    }
+
+    if(existing.deletedAt === null){
+      throw new ValidationError(`La tarea ${existing.shortKey} no está borrada lógicamente; no se puede restaurar.`);
+    }
+
+    const restoredTask= await restoreWithOptimisticLock(existing.id,expectedVersion,tx);
+
+    if(!restoredTask){
+      const currentTask= await findTaskByIdIncludingDeleted(existing.id, tx);
+
+      if(!currentTask){
+        throw new NotFoundError(`Tarea con id: ${existing.id} no encontrada`);
+      }
+
+      throw new VersionConflictError(`La version: ${expectedVersion} no coincide con la version de la tarea: ${currentTask.version}`);
+    }
+
+    const newHistory: NewHistoryEntry={
+      entityType: 'TASK',
+      entityId: restoredTask.id,
+      entityKey: restoredTask.shortKey,
+      actorType: actor.actorType,
+      clientSource: actor.clientSource,
+      modelName: actor.modelName ?? null,
+      action: 'RESTORED',
+      summary: `Tarea ${restoredTask.shortKey} (${restoredTask.title}) restaurada`,
+    };
+    
+    await createHistoryRepo(newHistory,tx)
+
+    return restoredTask;
+
+  })
+  
+}
+
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-async function resolveTask(idOrKey: string, tx:DbExecutor): Promise<Task> {
+async function resolveTask(idOrKey: string, tx: DbExecutor = db): Promise<Task> {
   const normalized = idOrKey.trim();
   const task = UUID_REGEX.test(normalized)
     ? await findTaskById(normalized, tx)

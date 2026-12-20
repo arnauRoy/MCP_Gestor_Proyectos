@@ -1,5 +1,5 @@
 import { db } from '../database/connection.js';
-import { and,max,sql, eq, isNull,asc } from 'drizzle-orm';//Para el filtrado de consultas
+import { and, desc, max, sql, eq, isNotNull, isNull, asc } from 'drizzle-orm';//Para el filtrado de consultas
 import { tasks, type NewTask, type Task, type TaskStatus, type Priority } from '../database/schema/index.js';
 import { type DbExecutor } from './types.js';
 
@@ -153,4 +153,111 @@ export async function softDeleteWithOptimisticLock(
     .returning();
 
   return deleted ?? null;
+}
+
+export async function findTaskByIdIncludingDeleted(
+  id: string,
+  executor: DbExecutor = db,
+): Promise<Task | null> {
+  const [task] = await executor
+    .select()
+    .from(tasks)
+    .where(eq(tasks.id, id))
+    .limit(1);
+
+  return task ?? null;
+}
+
+export async function findTaskByKeyIncludingDeleted(
+  key: string,
+  executor: DbExecutor = db,
+): Promise<Task | null> {
+  const normalizedKey = key.toUpperCase().trim();
+
+  const [task] = await executor
+    .select()
+    .from(tasks)
+    .where(eq(tasks.shortKey, normalizedKey))
+    .limit(1);
+
+  return task ?? null;
+}
+
+export async function restoreWithOptimisticLock(
+  id: string,
+  expectedVersion: number,
+  executor: DbExecutor = db,
+): Promise<Task | null> {
+  const [restored] = await executor
+    .update(tasks)
+    .set({
+      deletedAt: null,
+      version: sql`${tasks.version} + 1`,//incremento directamente en la bd
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(tasks.id, id),
+        eq(tasks.version, expectedVersion),
+        isNotNull(tasks.deletedAt),//solo restaurar si está borrado lógicamente
+      ),
+    )
+    .returning();
+
+  return restored ?? null;//null si la versión no coincide o no estaba borrado
+}
+
+export type TaskWithScore = Task & { rank: number };
+
+export async function searchTasksRepository(
+  query: string,
+  projectId?: string | undefined,
+  limit = 20,
+  executor: DbExecutor = db,
+): Promise<TaskWithScore[]> {
+  const trimmedQuery = query.trim();
+  if (trimmedQuery.length === 0) {
+    return [];
+  }
+
+  const tsQuery = sql`websearch_to_tsquery('spanish', ${trimmedQuery})`;
+
+  const conditions = [isNull(tasks.deletedAt)];
+
+  if (projectId !== undefined) {
+    conditions.push(eq(tasks.projectId, projectId));
+  }
+
+  // Coincidencia FTS: la columna generada search_vector debe casar con la consulta.
+  conditions.push(sql`${tasks.searchVector} @@ ${tsQuery}`);//Las tareas que aparecen
+
+  const rankSql = sql<number>`ts_rank(${tasks.searchVector}, ${tsQuery})`;//El orden segun coincidencia
+
+  return executor
+    .select({
+      id: tasks.id,
+      projectId: tasks.projectId,
+      shortKey: tasks.shortKey,
+      taskNumber: tasks.taskNumber,
+      title: tasks.title,
+      description: tasks.description,
+      status: tasks.status,
+      priority: tasks.priority,
+      handoffNote: tasks.handoffNote,
+      searchVector: tasks.searchVector,
+      assignedTo: tasks.assignedTo,
+      source: tasks.source,
+      estimatedHours: tasks.estimatedHours,
+      dueDate: tasks.dueDate,
+      completedAt: tasks.completedAt,
+      version: tasks.version,
+      createdAt: tasks.createdAt,
+      updatedAt: tasks.updatedAt,
+      deletedAt: tasks.deletedAt,
+      rank: rankSql,
+    })
+    .from(tasks)
+    .where(and(...conditions))
+    .orderBy(desc(rankSql))
+    .limit(limit);
 }

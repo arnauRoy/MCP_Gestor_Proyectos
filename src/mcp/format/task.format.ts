@@ -7,6 +7,11 @@ import {
 } from './format.utils.js';
 
 /**
+ * Tarea con su puntuación de relevancia (devuelta por `searchTasksRepository`).
+ */
+export type TaskWithScore = Task & { rank: number };
+
+/**
  * Formateador compacto de una tarea para consumo por un LLM (plan §7.2).
  *
  * Por qué Markdown y no JSON:
@@ -97,4 +102,75 @@ export function formatTaskList(tasks: readonly Task[]): string {
   });
 
   return `Tareas (${tasks.length}):\n${lines.join('\n')}`;
+}
+
+/**
+ * Formateador compacto de resultados de búsqueda FTS.
+ *
+ * Devuelve algo como:
+ *
+ *   Búsqueda "índice" (3 resultados):
+ *   - [IN_PROGRESS | HIGH | v2 | score: 0.45] MCP-12 — Configurar esquema Drizzle | id: ...
+ *     > Descripción: Crear el índice GIN para búsqueda full-text en español.
+ *   - [TODO | MEDIUM | v1 | score: 0.30] MCP-5 — Documentar API | id: ...
+ */
+export function formatSearchResults(tasks: readonly TaskWithScore[], query: string): string {
+  if (tasks.length === 0) {
+    return `No se encontraron tareas que coincidan con "${query}".`;
+  }
+
+  const lines = tasks.map((t) => {
+    const score = Number(t.rank).toFixed(2);
+    const meta: string[] = [`v${t.version}`, `score: ${score}`];
+
+    if (t.assignedTo !== null) {
+      meta.push(`asignado: ${t.assignedTo}`);
+    }
+
+    if (t.dueDate !== null) {
+      meta.push(`vence: ${t.dueDate.toISOString().slice(0, 10)}`);
+    }
+
+    const line = `- [${t.status} | ${t.priority}] ${t.shortKey} — ${t.title} (${meta.join(' · ')}) | id: ${t.id}`;
+
+    if (t.description !== null) {
+      return `${line}\n> ${truncate(t.description, MAX_DESCRIPTION_CHARS)}`;
+    }
+
+    return line;
+  });
+
+  return `Búsqueda "${query}" (${tasks.length} resultado${tasks.length !== 1 ? 's' : ''}):\n${lines.join('\n')}`;
+}
+
+/**
+ * Formateador compacto de tareas siguientes (accionables) para un LLM.
+ *
+ * Devuelve algo como:
+ *
+ *   Tareas siguientes (3):
+ *   - [IN_PROGRESS | URGENT | v2] MCP-12 — Configurar esquema Drizzle | id: …
+ *   - [TODO | HIGH | v1] MCP-5 — Documentar API | id: …
+ *   - [IN_REVIEW | MEDIUM | v3] MCP-9 — Revisar permisos | id: …
+ */
+export function formatNextTasks(tasks: readonly Task[]): string {
+  if (tasks.length === 0) {
+    return 'No hay tareas accionables pendientes.';
+  }
+
+  const lines = tasks.map((t) => {
+    const meta: string[] = [`v${t.version}`];
+
+    if (t.assignedTo !== null) {
+      meta.push(`asignado: ${t.assignedTo}`);
+    }
+
+    if (t.dueDate !== null) {
+      meta.push(`vence: ${t.dueDate.toISOString().slice(0, 10)}`);
+    }
+
+    return `- [${t.status} | ${t.priority}] ${t.shortKey} — ${t.title} (${meta.join(' · ')}) | id: ${t.id}`;
+  });
+
+  return `Tareas siguientes (${tasks.length}):\n${lines.join('\n')}`;
 }
